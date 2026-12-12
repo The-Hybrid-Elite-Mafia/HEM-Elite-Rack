@@ -26,6 +26,8 @@
 #include <thread>
 #include <vector>
 
+#include "../StopThread.hpp"
+
 #include "hybrid/fx/Fft.hpp"
 
 namespace hem::rack {
@@ -337,7 +339,7 @@ private:
 
     // ---- the background thread ----------------------------------------------------------------------------
     void startWorker() {
-        worker_ = std::jthread([this](std::stop_token st) {
+        worker_ = hem::rack::StopThread([this](hem::rack::StopToken st) {
             while (!st.stop_requested()) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
                 const Key k = keyNow();
@@ -557,7 +559,7 @@ private:
     std::array<std::array<SpringLoop, 3>, 2> springs_;
     hc::fx::DelayLine pre_[2], dry_[2];
     hc::fx::Smoothed mix_, out_g_, preS_, dryS_;
-    std::jthread worker_;
+    hem::rack::StopThread worker_;
 };
 
 } // namespace

@@ -20,6 +20,8 @@
 #include <thread>
 #include <vector>
 
+#include "../StopThread.hpp"
+
 #include "hybrid/fx/Fft.hpp"
 
 namespace hem::rack {
@@ -440,7 +442,7 @@ private:
 
     // ---- the background thread: a new FIR when the curve moves -------------------------------------------------
     void startWorker() {
-        worker_ = std::jthread([this](std::stop_token st) {
+        worker_ = hem::rack::StopThread([this](hem::rack::StopToken st) {
             while (!st.stop_requested()) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
                 float c[clone::kPoints];
@@ -515,7 +517,7 @@ private:
     std::array<std::atomic<float>, clone::kPoints> shown_;
     hc::fx::Smoothed gain_;
     float peak_ = 0.0f;
-    std::jthread worker_;
+    hem::rack::StopThread worker_;
 };
 } // namespace fo
 
