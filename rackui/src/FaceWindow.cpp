@@ -3,7 +3,6 @@
 #include "hybrid/ui/Faceplate.hpp"
 #include "hybrid/ui/Parts.hpp"
 
-#include <windows.h>
 
 #include <algorithm>
 #include <cmath>
@@ -40,12 +39,13 @@ void FaceWindow::sizeFor(float scale, int& width, int& height) noexcept {
 }
 
 float FaceWindow::defaultScale() noexcept {
-    const UINT dpi = ::GetDpiForSystem();
-    float scale = 0.45f * static_cast<float>(dpi ? dpi : 96) / 96.0f;
-    RECT work{};
-    if (::SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0)) {
-        const float fitW = 0.9f * static_cast<float>(work.right - work.left) / rackframe::kW;
-        const float fitH = 0.85f * static_cast<float>(work.bottom - work.top) / rackframe::kH;
+    int workW = 0, workH = 0;
+    float display = 1.0f;   // Windows: DPI / 96; macOS: 1 (sizes are points, Retina is the window's job)
+    const bool haveWork = hc::ui::GlWindow::workArea(workW, workH, display);
+    float scale = 0.45f * display;
+    if (haveWork) {
+        const float fitW = 0.9f * static_cast<float>(workW) / rackframe::kW;
+        const float fitH = 0.85f * static_cast<float>(workH) / rackframe::kH;
         scale = std::max(0.3f, std::min({scale, fitW, fitH}));
     }
     return scale;
@@ -108,11 +108,18 @@ bool FaceWindow::buildPlate(std::string* error) {
 void FaceWindow::resize(int w, int h) {
     w = std::max(64, w);
     h = std::max(36, h);
-    if (!open_ || !child_ || (w == w_ && h == h_)) return;
+    if (!open_ || !child_) return;
+    // w × h are the host's units; the drawable is backingScale() times that (2 on a Retina Mac, 1 on Windows).
+    const float bs = window_.backingScale();
+    const int pw = std::max(1, static_cast<int>(std::lround(static_cast<float>(w) * bs)));
+    const int ph = std::max(1, static_cast<int>(std::lround(static_cast<float>(h) * bs)));
+    hostW_ = w;
+    hostH_ = h;
+    if (pw == w_ && ph == h_) return;
     window_.makeCurrent();
     window_.resizeChild(w, h);
-    w_ = w;
-    h_ = h;
+    w_ = pw;
+    h_ = ph;
     placeCanvas();
     std::string err;
     if (canvas_.scale > fontScale_ * 1.06f || canvas_.scale < fontScale_ * 0.8f) (void)bakeFont(&err);
@@ -132,7 +139,11 @@ bool FaceWindow::openChild(void* parentHwnd, const rack::PluginInfo& info, Param
     sizeFor(scale, w, h);
     if (!window_.createChild(parentHwnd, w, h, error)) return false;
     child_ = true;
-    const bool ok = setUp(info, params, host, feed, assetDir, w, h, error);
+    hostW_ = w;
+    hostH_ = h;
+    const float bs = window_.backingScale();
+    const bool ok = setUp(info, params, host, feed, assetDir, std::max(1, static_cast<int>(std::lround(static_cast<float>(w) * bs))),
+                          std::max(1, static_cast<int>(std::lround(static_cast<float>(h) * bs))), error);
     window_.restoreContext();
     if (!ok) { close(); return false; }
     window_.setTimer(33, [this] { frame(); });
@@ -174,6 +185,16 @@ void FaceWindow::handleInput() {
         case hc::ui::InputEvent::Type::MouseMove: controller_->mouseMove(x, y, e.fine); break;
         case hc::ui::InputEvent::Type::MouseUp:   controller_->mouseUp(); break;
         case hc::ui::InputEvent::Type::Wheel:     controller_->wheel(x, y, e.wheel, e.fine); break;
+        case hc::ui::InputEvent::Type::Resize: {   // moved to a screen with another pixel density (Mac Retina <-> normal)
+            const int hw = hostW_, hh = hostH_;
+            hostW_ = hostH_ = 0;
+            if (child_ && hw > 0 && hh > 0) {
+                window_.restoreContext();
+                resize(hw, hh);
+                window_.makeCurrent();
+            }
+            break;
+        }
         default: break;
         }
     }

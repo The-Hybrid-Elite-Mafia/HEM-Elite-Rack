@@ -21,6 +21,11 @@ FetchContent_Declare(vst3sdk
     GIT_SUBMODULES base cmake pluginterfaces public.sdk
     GIT_PROGRESS   FALSE)
 FetchContent_MakeAvailable(vst3sdk)
+if(APPLE)
+    # The SDK sets this only inside its own folder; smtg_add_vst3plugin needs it here to add the Mac entry
+    # point (macmain.cpp: bundleEntry / bundleExit, which every Mac VST3 must export).
+    set(public_sdk_SOURCE_DIR "${vst3sdk_SOURCE_DIR}/public.sdk")
+endif()
 
 smtg_add_vst3plugin(HEMEliteRackVST3 PACKAGE_NAME "HEM-Elite-Rack" SOURCES_LIST src/EliteRackVst3.cpp
     "${vst3sdk_SOURCE_DIR}/public.sdk/source/common/pluginview.cpp")
@@ -44,6 +49,12 @@ add_custom_command(TARGET HEMEliteRackVST3 POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/assets/plates" "${HEM_VST3_PKG}/Contents/Resources/plates"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/assets/parts" "${HEM_VST3_PKG}/Contents/Resources/parts"
     VERBATIM)
+
+# macOS: the Audio Unit wrapper parts (one .component per plug-in is made by
+# external/HybridCore/tools/mac/make-au-components.py).
+if(APPLE)
+    add_subdirectory("${HEM_HC_DIR}/au" "${CMAKE_BINARY_DIR}/au")
+endif()
 
 message(STATUS "[HEM-Elite-Rack] VST3 bundle enabled (SDK ${vst3sdk_SOURCE_DIR})")
 

@@ -6,8 +6,12 @@
 # =============================================================================
 cmake_minimum_required(VERSION 3.28)
 
-if(NOT CMAKE_HOST_WIN32)
-    message(FATAL_ERROR "[HEM-Elite-Rack] Windows host required.")
+if(CMAKE_HOST_APPLE)
+    # macOS: the plug-ins only (VST3 + Audio Unit), one universal binary (Apple silicon + Intel).
+    set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Universal binary: Apple silicon + Intel")
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Oldest macOS the plug-ins run on")
+elseif(NOT CMAKE_HOST_WIN32)
+    message(FATAL_ERROR "[HEM-Elite-Rack] Windows host required (a Mac builds the plug-ins only).")
 endif()
 
 set(CMAKE_CONFIGURATION_TYPES "Debug;Release" CACHE STRING "HEM-Elite-Rack configurations" FORCE)
@@ -15,10 +19,15 @@ set(CMAKE_CONFIGURATION_TYPES "Debug;Release" CACHE STRING "HEM-Elite-Rack confi
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" HEM_RACK_VERSION)
 string(STRIP "${HEM_RACK_VERSION}" HEM_RACK_VERSION)
 
+if(APPLE)
+    set(HEM_RACK_LANGUAGES CXX OBJCXX)
+else()
+    set(HEM_RACK_LANGUAGES CXX RC)
+endif()
 project(HEMEliteRack
     VERSION ${HEM_RACK_VERSION}
     DESCRIPTION "Hybrid Elite Mafia plug-in rack"
-    LANGUAGES CXX RC)
+    LANGUAGES ${HEM_RACK_LANGUAGES})
 
 set(HEM_HC_DIR "${PROJECT_SOURCE_DIR}/external/HybridCore")
 if(NOT EXISTS "${HEM_HC_DIR}/CMakeLists.txt")
@@ -52,6 +61,14 @@ endfunction()
 
 add_subdirectory(rackfx)
 add_subdirectory(rackui)
+if(HC_MAC_PLUGINS_ONLY)
+    # macOS: the 120 plug-ins as VST3 + Audio Unit. The rack app, its tools and its tests are Windows-only.
+    option(HEM_RACK_BUILD_VST3 "Build the VST3 bundle (fetches the MIT-licensed Steinberg VST3 SDK)" ON)
+    if(HEM_RACK_BUILD_VST3)
+        add_subdirectory(plugin)
+    endif()
+    return()
+endif()
 add_subdirectory(rackapp)
 add_subdirectory(tools/rack_snapshot)
 

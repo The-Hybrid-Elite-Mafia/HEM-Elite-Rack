@@ -80,7 +80,8 @@ private:
     PanelHost* host_ = nullptr;
     FaceFeed*  feed_ = nullptr;
     hc::ui::Canvas canvas_;
-    int  w_ = 0, h_ = 0;
+    int  w_ = 0, h_ = 0;            // drawable pixels
+    int  hostW_ = 0, hostH_ = 0;    // the host's size for the editor (Windows: pixels; macOS: points)
     bool open_ = false, child_ = false;
     const SharedFaceArt* art_ = nullptr;
     float fontScale_ = 0.0f, plateScale_ = 0.0f;

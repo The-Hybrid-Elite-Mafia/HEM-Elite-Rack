@@ -34,12 +34,12 @@
 #include "pluginterfaces/vst/ivstprocesscontext.h"
 #include "pluginterfaces/vst/vsttypes.h"
 #include "public.sdk/source/common/pluginview.h"
+#include "PluginPlatform.hpp"
 #include "ScalableView.hpp"
 #include "public.sdk/source/main/pluginfactory.h"
 #include "public.sdk/source/vst/vstaudioeffect.h"
 #include "public.sdk/source/vst/vsteditcontroller.h"
 
-#include <windows.h>
 
 #include <algorithm>
 #include <array>
@@ -115,16 +115,6 @@ bool isCompressor(const rack::PluginInfo& info) {
     if (f == rack::Face::Spec) return info.plate && info.plate->reportsReduction;
     return f == rack::Face::BusGlue || f == rack::Face::Limiter || f == rack::Face::VcaComp || f == rack::Face::VocalStrip || f == rack::Face::Hitman ||
            f == rack::Face::Channel;
-}
-
-// <bundle>/Contents/x86_64-win/<dll> -> <bundle>/Contents/Resources (fonts/, faceplates/, brand/).
-std::filesystem::path bundleResources() {
-    HMODULE m = nullptr;
-    ::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                         reinterpret_cast<LPCWSTR>(&bundleResources), &m);
-    wchar_t buf[MAX_PATH * 4];
-    const DWORD n = ::GetModuleFileNameW(m, buf, static_cast<DWORD>(std::size(buf)));
-    return std::filesystem::path(std::wstring(buf, n)).parent_path().parent_path() / "Resources";
 }
 
 FUID toFuid(const std::uint32_t (&u)[4]) { return FUID(u[0], u[1], u[2], u[3]); }
@@ -583,11 +573,11 @@ class FaceView final : public vst3view::ScalableView {
 public:
     FaceView(const rack::PluginInfo& info, hc::fx::Effect& fx, hc::ui::PanelHost& host, ui::FaceFeed& feed)
         : ScalableView(base(true), base(false), ui::FaceWindow::defaultScale()), info_(info), fx_(fx), host_(host), feed_(feed) {}
-    tresult PLUGIN_API isPlatformTypeSupported(FIDString type) SMTG_OVERRIDE { return std::strcmp(type, kPlatformTypeHWND) == 0 ? kResultTrue : kResultFalse; }
+    tresult PLUGIN_API isPlatformTypeSupported(FIDString type) SMTG_OVERRIDE { return std::strcmp(type, vst3view::kNativeViewType) == 0 ? kResultTrue : kResultFalse; }
     void attachedToParent() SMTG_OVERRIDE {
         std::string err;
-        if (!window_.openChild(systemWindow, info_, fx_.params(), host_, feed_, bundleResources(), scale(), &err))
-            ::OutputDebugStringA(("HEM-Elite-Rack: faceplate failed: " + err + "\n").c_str());
+        if (!window_.openChild(systemWindow, info_, fx_.params(), host_, feed_, vst3view::bundleResources(), scale(), &err))
+            vst3view::logLine("HEM-Elite-Rack: faceplate failed: " + err);
         else
             window_.resize(rect.getWidth(), rect.getHeight());   // exactly the size the host was given
     }

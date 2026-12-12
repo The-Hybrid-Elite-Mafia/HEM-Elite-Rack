@@ -11,4 +11,7 @@ add_library(hem_rackui STATIC
     src/FaceWindow.cpp)
 add_library(hem::rackui ALIAS hem_rackui)
 target_include_directories(hem_rackui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_link_libraries(hem_rackui PUBLIC hem::rackfx hc::ui PRIVATE opengl32 user32)
+target_link_libraries(hem_rackui PUBLIC hem::rackfx hc::ui)
+if(WIN32)
+    target_link_libraries(hem_rackui PRIVATE opengl32 user32)
+endif()
