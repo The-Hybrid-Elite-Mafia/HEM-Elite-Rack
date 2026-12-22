@@ -59,6 +59,7 @@ const ParamInfo kParams[kCount] = {
     {"fbfiltergain", "Feedback Filter Gain", "dB", -18.0f, 0.0f, -3.0f},
     {"output", "Output", "dB", -12.0f, 12.0f, 0.0f},
     {"reset", "Reset Peaks", "", 0, 1, 0, Taper::Toggle, kPushN},
+    {"tapbpm", "Tapped Tempo", "BPM", 0.0f, 600.0f, 0.0f},   // what TAP has set, 0 = none (saved, not a control)
 };
 #undef HEM_TAP
 const hc::fx::MeterInfo kMeters[] = {{"PEAK L", "dBFS", -60.0f, 6.0f}, {"PEAK R", "dBFS", -60.0f, 6.0f}};
@@ -132,8 +133,7 @@ public:
         push_ = p(Reset);
         tapPush_ = p(Tap);
         sinceTap_ = 1e9;
-        tappedBpm_ = 0.0f;
-        bpmAtTap_ = p(Bpm);
+        syncTap();
         out_.prepare(fs_, 20, hc::fx::dbToGain(p(Output)));
         publishMeter(0, -100.0f);
         publishMeter(1, -100.0f);
@@ -144,18 +144,19 @@ public:
             push_ = p(Reset);
             held_[0] = held_[1] = 0.0f;
         }
+        syncTap();
         // TAP: two presses 0.1–3 s apart set the tempo (until BPM is turned)
         sinceTap_ += n;
         if (p(Tap) != tapPush_) {
             tapPush_ = p(Tap);
             const double s = (sinceTap_ - n) / fs_;
             if (s >= 0.1 && s <= 3.0) {
-                tappedBpm_ = static_cast<float>(60.0 / s);
+                set(TappedBpm, static_cast<float>(60.0 / s));
+                tappedBpm_ = p(TappedBpm);
                 bpmAtTap_ = p(Bpm);
             }
             sinceTap_ = n;
         }
-        if (p(Bpm) != bpmAtTap_) tappedBpm_ = 0.0f;
         const double bpm = p(Sync) < 0.5f ? tempo() : (tappedBpm_ > 0.0f ? tappedBpm_ : p(Bpm));
         // the taps' times (ms -> samples), snapped to the grid when asked
         const int grid = pick(p(Grid), 5);
@@ -230,6 +231,18 @@ public:
     }
 
 private:
+    // The tapped tempo lives in TappedBpm, so it is saved: a value we did not set came from a project or preset
+    // (its BPM came with it); BPM turned since the taps ends it.
+    void syncTap() noexcept {
+        if (p(TappedBpm) != tappedBpm_) {
+            tappedBpm_ = p(TappedBpm);
+            bpmAtTap_ = p(Bpm);
+            tapPush_ = p(Tap);
+        } else if (tappedBpm_ > 0.0f && p(Bpm) != bpmAtTap_) {
+            tappedBpm_ = 0.0f;
+            set(TappedBpm, 0.0f);
+        }
+    }
     void design() noexcept {
         std::array<float, kTaps * 3 + 3> now{};
         for (int t = 0; t < kTaps; ++t) {

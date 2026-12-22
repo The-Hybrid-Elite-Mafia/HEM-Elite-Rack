@@ -13,7 +13,7 @@
 //    OUTPUT
 //    VU CAL    what reads 0 VU: -18 / -14 / -10 / -6 dBFS (loud finished mixes want -10 or -6)
 //  Saturation 4x oversampled. Latency: 23 (oversampler) + 48 (the wow transport) = 71 samples,
-//  always the same. Meters 0 / 1: VU left / right (dB, a full-scale sine reads 0).
+//  always the same. Meters 0 / 1: VU left / right (VU: a sine at the VU ZERO level reads 0).
 // =============================================================================
 #include "hybrid/fx/Fx.hpp"
 

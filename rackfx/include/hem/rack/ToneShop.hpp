@@ -151,7 +151,7 @@ enum FirstKind : int { FLowCut, FLowShelf, FBell, FHighShelf, FHighCut, kFirstKi
 
 namespace straight {
 inline constexpr int kBands = 6;
-enum P : int { Output = kBands * lineq::kStride, Trim, Filter, Dither, Scale, kCount };
+enum P : int { Output = kBands * lineq::kStride, Trim, Filter, Dither, Scale, TrimDb, kCount };   // TrimDb: what TRIM has set (saved, not a control)
 inline constexpr std::uint32_t kLatency = 4607;
 // The curve the audio runs (magnitude only: the filter is linear phase), from plain values.
 [[nodiscard]] double curveDb(const float* plain, double fs, double hz) noexcept;
@@ -160,7 +160,7 @@ extern const CurveInfo kCurve;
 
 namespace bottomline {
 inline constexpr int kBands = 3;
-enum P : int { Output = kBands * lineq::kStride, Trim, Filter, Dither, Scale, kCount };
+enum P : int { Output = kBands * lineq::kStride, Trim, Filter, Dither, Scale, TrimDb, kCount };   // TrimDb: what TRIM has set (saved, not a control)
 inline constexpr std::uint32_t kLatency = 8703;
 [[nodiscard]] double curveDb(const float* plain, double fs, double hz) noexcept;
 extern const CurveInfo kCurve;
@@ -170,7 +170,7 @@ extern const CurveInfo kCurve;
 namespace tentoes {
 inline constexpr int kBands = 10, kSide = kBands * lineq::kStride;
 enum Kind : int { Bell, LowShelf, HighShelf, HighCut, LowCut, TightBell, kKinds };
-enum P : int { Link = 2 * kSide, InputL, InputR, PhaseL, PhaseR, OutputL, OutputR, Trim, kCount };
+enum P : int { Link = 2 * kSide, InputL, InputR, PhaseL, PhaseR, OutputL, OutputR, Trim, TrimDb, kCount };   // TrimDb: what TRIM has set (saved, not a control)
 [[nodiscard]] double curveDb(const float* plain, double fs, double hz) noexcept;        // the left side
 [[nodiscard]] double curveRightDb(const float* plain, double fs, double hz) noexcept;   // the right side
 extern const CurveInfo kCurve;
@@ -189,7 +189,7 @@ namespace smoothtalker {
 inline constexpr int kBands = 6, kSide = kBands * lineq::kStride;
 // each band's TYPE list: 0 is the band's own shape (band 1 LO CUT, 2–3 LO SHELF, 4–5 HI SHELF, 6 HI CUT),
 // then BELL; bands 1 and 6 add a resonant shelf
-enum P : int { Link = 2 * kSide, Spectrum, Output, Trim, kCount };
+enum P : int { Link = 2 * kSide, Spectrum, Output, Trim, TrimDb, kCount };   // TrimDb: what TRIM has set (saved, not a control)
 [[nodiscard]] double curveDb(const float* plain, double fs, double hz) noexcept;
 [[nodiscard]] double curveRightDb(const float* plain, double fs, double hz) noexcept;
 extern const CurveInfo kCurve;
@@ -197,7 +197,7 @@ extern const CurveInfo kCurve;
 
 namespace chairman {
 enum P : int { Source, Preamp, Input, High, MidGain, MidFreq, MidMode, LowFreq, LowGain, LowCut, EqIn, Analog, Noise, Phase,
-               Output, Trim, Meter, VuCal, kCount };
+               Output, Trim, Meter, VuCal, TrimDb, kCount };   // TrimDb: what TRIM has set (saved, not a control)
 inline constexpr float kHighDb[] = {-16, -12, -8, -4, 0, 4, 8, 12};
 inline constexpr float kMidHz[] = {700, 1000, 1400, 2000, 2800, 3500, 4500, 6000};
 inline constexpr float kLowHz[] = {0, 60, 120, 250, 400};

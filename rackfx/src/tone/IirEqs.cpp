@@ -51,12 +51,13 @@ const ParamInfo kParams[kCount] = {
     {"outputl", "Output L", "dB", -24.0f, 12.0f, 0.0f},
     {"outputr", "Output R", "dB", -24.0f, 12.0f, 0.0f},
     {"trim", "Trim", "", 0, 1, 0, Taper::Toggle, kPushN},
+    {"trimdb", "Trim Gain", "dB", -12.0f, 12.0f, 0.0f},   // what TRIM has set (saved, not a control)
 };
 #undef HEM_SIDE
 #undef HEM_BAND
 struct Cfg {
     static constexpr int kBands = tentoes::kBands, kSide = tentoes::kSide, kCount = tentoes::kCount, kLink = Link;
-    static constexpr int kInL = InputL, kInR = InputR, kPhL = PhaseL, kPhR = PhaseR, kOutL = OutputL, kOutR = OutputR, kTrim = Trim;
+    static constexpr int kInL = InputL, kInR = InputR, kPhL = PhaseL, kPhR = PhaseR, kOutL = OutputL, kOutR = OutputR, kTrim = Trim, kTrimDb = TrimDb;
     static constexpr float kInFloor = -60.0f, kOutFloor = -1000.0f, kTrimLo = -12.0f;
     static constexpr const ParamInfo* params = kParams;
     static TypeDef type(int, int t) noexcept {
@@ -91,7 +92,7 @@ const ParamInfo kParams[kCount] = {
 #undef HEM_BAND
 struct Cfg {
     static constexpr int kBands = fourcorners::kBands, kSide = fourcorners::kSide, kCount = fourcorners::kCount, kLink = Link;
-    static constexpr int kInL = -1, kInR = -1, kPhL = -1, kPhR = -1, kOutL = GainL, kOutR = GainR, kTrim = -1;
+    static constexpr int kInL = -1, kInR = -1, kPhL = -1, kPhR = -1, kOutL = GainL, kOutR = GainR, kTrim = -1, kTrimDb = -1;
     static constexpr float kInFloor = -1000.0f, kOutFloor = -1000.0f, kTrimLo = 0.0f;
     static constexpr const ParamInfo* params = kParams;
     static TypeDef type(int, int t) noexcept {
@@ -126,12 +127,13 @@ const ParamInfo kParams[kCount] = {
     {"spectrum", "Spectrum", "", 0, 1, 1, Taper::Toggle, kOnOff},
     {"output", "Output", "dB", -60.0f, 12.0f, 0.0f},
     {"trim", "Trim", "", 0, 1, 0, Taper::Toggle, kPushN},
+    {"trimdb", "Trim Gain", "dB", -60.0f, 12.0f, 0.0f},   // what TRIM has set (saved, not a control)
 };
 #undef HEM_SIDE
 #undef HEM_BAND
 struct Cfg {
     static constexpr int kBands = smoothtalker::kBands, kSide = smoothtalker::kSide, kCount = smoothtalker::kCount, kLink = Link;
-    static constexpr int kInL = -1, kInR = -1, kPhL = -1, kPhR = -1, kOutL = Output, kOutR = Output, kTrim = Trim;
+    static constexpr int kInL = -1, kInR = -1, kPhL = -1, kPhR = -1, kOutL = Output, kOutR = Output, kTrim = Trim, kTrimDb = TrimDb;
     static constexpr float kInFloor = -1000.0f, kOutFloor = -60.0f, kTrimLo = -60.0f;
     static constexpr const ParamInfo* params = kParams;
     static TypeDef type(int b, int t) noexcept {
@@ -207,9 +209,12 @@ public:
         for (auto& s : side_) s.clear();
         inL_.prepare(fs_, 20, inGain(Cfg::kInL));
         inR_.prepare(fs_, 20, inGain(Cfg::kInR));
-        outL_.prepare(fs_, 20, outGain(Cfg::kOutL));
-        outR_.prepare(fs_, 20, outGain(Cfg::kOutR));
-        push_ = Cfg::kTrim >= 0 ? p(Cfg::kTrim) : 0.0f;
+        if constexpr (Cfg::kTrim >= 0) {
+            push_ = p(Cfg::kTrim);
+            trimDb_ = p(Cfg::kTrimDb);
+        }
+        outL_.prepare(fs_, 20, outGain(Cfg::kOutL) * hc::fx::dbToGain(trimDb_));
+        outR_.prepare(fs_, 20, outGain(Cfg::kOutR) * hc::fx::dbToGain(trimDb_));
         most_ = 0.0f;
         pkL_.clear();
         pkR_.clear();
@@ -219,10 +224,18 @@ public:
         publishMeter(1, -100.0f);
     }
     void process(float* L, float* R, std::uint32_t n) noexcept override {
-        if (Cfg::kTrim >= 0 && p(Cfg::kTrim) != push_) {
-            push_ = p(Cfg::kTrim);
-            if (most_ > 1e-6f) trimDb_ = std::clamp(trimDb_ - dbOf(most_), Cfg::kTrimLo, 12.0f);
-            most_ = 0.0f;
+        if constexpr (Cfg::kTrim >= 0) {
+            if (p(Cfg::kTrimDb) != trimDb_) {   // a project or preset was loaded: take its trim (its TRIM is no push)
+                trimDb_ = p(Cfg::kTrimDb);
+                push_ = p(Cfg::kTrim);
+                most_ = 0.0f;
+            }
+            if (p(Cfg::kTrim) != push_) {
+                push_ = p(Cfg::kTrim);
+                if (most_ > 1e-6f) set(Cfg::kTrimDb, std::clamp(trimDb_ - dbOf(most_), Cfg::kTrimLo, 12.0f));
+                trimDb_ = p(Cfg::kTrimDb);
+                most_ = 0.0f;
+            }
         }
         load();
         before_.push(L, R, n);
@@ -264,7 +277,7 @@ private:
     double fs_ = 48000.0;
     eqkit::IirBands<Cfg::kBands> side_[2];
     hc::fx::Smoothed inL_, inR_, outL_, outR_;
-    float trimDb_ = 0.0f, push_ = 0.0f, most_ = 0.0f;   // trimDb_: only a push changes it (a reset keeps it)
+    float trimDb_ = 0.0f, push_ = 0.0f, most_ = 0.0f;   // trimDb_: the TrimDb parameter as last seen (saved; a push or a load changes it)
     maxim::PeakHold pkL_, pkR_;
     SpectrumMeter before_, after_;
 };

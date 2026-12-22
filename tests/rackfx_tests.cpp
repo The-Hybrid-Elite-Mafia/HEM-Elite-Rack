@@ -544,11 +544,11 @@ void testTape() {
     const double hissDb = db(rms(z.l, 24000, 24000));
     std::printf("  HISS 100 %%: %.1f dBFS RMS\n", hissDb);
     CHECK(hissDb > -60.0 && hissDb < -40.0);
-    // VU: a -18 dBFS sine reads about -18 on the meter
-    auto vu = fresh("ARCHIVE", {{Bump, 0}});
+    // VU: with VU ZERO at -18 dBFS, a -18 dBFS sine reads about 0 VU
+    auto vu = fresh("ARCHIVE", {{Bump, 0}, {VuCal, 0}});
     (void)toneOut(*vu, 1000, static_cast<float>(std::pow(10.0, -18.0 / 20.0)));
-    std::printf("  VU with a -18 dBFS sine: %.2f dB\n", vu->meter(0));
-    CHECK(std::fabs(vu->meter(0) + 18.0f) < 0.5f);
+    std::printf("  VU ZERO -18, a -18 dBFS sine: %.2f VU\n", vu->meter(0));
+    CHECK(std::fabs(vu->meter(0)) < 0.5f);
     Stereo in = noise(1.0, 0.3f, 2);
     const double d = blockSizeDifference(*info, [](hc::fx::Effect& x) { x.set(Input, 9); x.set(Wow, 60); x.set(Hiss, 30); }, in);
     std::printf("  block size 1 vs 512: max difference %.2e\n", d);

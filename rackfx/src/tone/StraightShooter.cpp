@@ -37,7 +37,8 @@ constexpr Shape kFirstShape[kFirstKinds] = {Shape::LowCut, Shape::LowShelf, Shap
     {"trim", "Trim", "", 0, 1, 0, Taper::Toggle, kPushN},                                                    \
     {"filter", "Filter", "", 0, 2, 0, Taper::Choice, kFilterN},                                              \
     {"dither", "Dither", "", 0, 1, 0, Taper::Toggle, kOnOff},                                                \
-    {"scale", "View Range", "", 0, 1, 1, Taper::Choice, kScaleN}
+    {"scale", "View Range", "", 0, 1, 1, Taper::Choice, kScaleN},                                            \
+    {"trimdb", "Trim Gain", "dB", -60.0f, 12.0f, 0.0f}   /* what TRIM has set (saved, not a control) */
 
 const ParamInfo kStraight[straight::kCount] = {
     HEM_BAND(1, kFirstN, kFirstKinds, 22.0f, 1000.0f, 96.0f, FLowShelf, 1.2f, 0.6f, 2.0f, 1),
@@ -101,7 +102,7 @@ int dotsOf(const float* v, double* hz, int max) noexcept {
 
 template <class Cfg>
 class Impl final : public hc::fx::Effect, public SpectrumSource, public eqkit::LinSource {
-    static constexpr int kGain = Cfg::kBands * kStride, kTrim = kGain + 1, kFilter = kGain + 2, kDither = kGain + 3;
+    static constexpr int kGain = Cfg::kBands * kStride, kTrim = kGain + 1, kFilter = kGain + 2, kDither = kGain + 3, kTrimDb = Cfg::kCount - 1;
     using Engine = eqkit::LinPhase<Cfg::kParts, Cfg::kDesign>;
 
 public:
@@ -150,8 +151,9 @@ public:
         eng_.reset();
         idr_.clear();
         push_ = p(kTrim);
+        trimDb_ = p(kTrimDb);
         most_ = 0.0f;
-        out_.prepare(fs_, 30, hc::fx::dbToGain(p(kGain)));
+        out_.prepare(fs_, 30, hc::fx::dbToGain(p(kGain) + trimDb_));
         pk_.clear();
         before_.reset();
         after_.reset();
@@ -164,9 +166,15 @@ public:
         clean_.apply(L, R, n, isClean());
     }
     void processInner(float* L, float* R, std::uint32_t n) noexcept {
+        if (p(kTrimDb) != trimDb_) {   // a project or preset was loaded: take its trim (its TRIM is no push)
+            trimDb_ = p(kTrimDb);
+            push_ = p(kTrim);
+            most_ = 0.0f;
+        }
         if (p(kTrim) != push_) {   // TRIM: the loudest peak since the last push onto 0 dBFS (at most +12 dB)
             push_ = p(kTrim);
-            if (most_ > 1e-6f) trimDb_ = std::clamp(trimDb_ - dbOf(most_), -60.0f, 12.0f);
+            if (most_ > 1e-6f) set(kTrimDb, std::clamp(trimDb_ - dbOf(most_), -60.0f, 12.0f));
+            trimDb_ = p(kTrimDb);
             most_ = 0.0f;
         }
         idr_.set(p(kDither) >= 0.5f ? 24 : 0, 0, 3, 64.0f);
@@ -195,14 +203,14 @@ private:
             if (s == Shape::LowCut || s == Shape::HighCut || s == Shape::VLowCut || s == Shape::VHighCut) return false;
             if (p(b * kStride + Gain) != 0.0f) return false;
         }
-        return p(kGain) == 0.0f && p(kTrim) < 0.5f && p(kDither) < 0.5f;
+        return p(kGain) == 0.0f && p(kTrim) < 0.5f && p(kTrimDb) == 0.0f && p(kDither) < 0.5f;
     }
     double fs_ = 48000.0;
     Engine eng_;
     std::array<float, Cfg::kCount> designed_{};
     maxim::Idr idr_;
     hc::fx::Smoothed out_;
-    float trimDb_ = 0.0f, push_ = 0.0f, most_ = 0.0f;   // trimDb_: only a push changes it (a reset keeps it)
+    float trimDb_ = 0.0f, push_ = 0.0f, most_ = 0.0f;   // trimDb_: p(kTrimDb) as last seen (saved; a push or a load changes it)
     maxim::PeakHold pk_;
     SpectrumMeter before_, after_;
 };

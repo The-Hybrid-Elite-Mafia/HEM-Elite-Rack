@@ -20,6 +20,8 @@
 #include "../hideout/RoomKit.hpp"
 #include "../tone/ToneCommon.hpp"
 
+#include <memory>
+
 namespace hem::rack {
 namespace racket {
 namespace {
@@ -297,6 +299,36 @@ constexpr float kSpringMs[3] = {31.0f, 37.0f, 43.0f};
 constexpr float kSpringDrip = 0.6f, kSpringLpHz = 4200.0f, kSpringLowCut = 110.0f;
 
 constexpr std::uint32_t kChunk = 32;
+constexpr double kSyncMaxS = 24.0;   // the longest SYNC NOTE (two bars) at the slowest tempo (20 BPM)
+
+// The two echoes' long delay (they never run together): the same reads as hc::fx::DelayLine, but clearing takes
+// no time and memory that was never written is not touched: what lies further back than the writing reads as silence.
+class LongLine {
+public:
+    void prepare(std::uint32_t maxDelay) {
+        n_ = maxDelay + 1;
+        buf_ = std::make_unique_for_overwrite<float[]>(n_);
+        clear();
+    }
+    void clear() noexcept { pos_ = filled_ = 0; }
+    void write(float x) noexcept {
+        buf_[pos_] = x;
+        pos_ = pos_ + 1 == n_ ? 0 : pos_ + 1;
+        filled_ = std::min(filled_ + 1, n_);
+    }
+    // `delay` samples behind the most recent write (linear in between)
+    float read(float delay) const noexcept {
+        const float d = std::clamp(delay, 0.0f, static_cast<float>(n_ - 2));
+        const auto i = static_cast<std::uint32_t>(d);
+        const float a = at(i), b = at(i + 1);
+        return a + (d - static_cast<float>(i)) * (b - a);
+    }
+
+private:
+    float at(std::uint32_t back) const noexcept { return back < filled_ ? buf_[(pos_ + n_ - 1 - back) % n_] : 0.0f; }
+    std::unique_ptr<float[]> buf_;
+    std::uint32_t n_ = 2, pos_ = 0, filled_ = 0;
+};
 constexpr double kEchoMaxS = 2.0, kFlipMaxS = 1.0, kRoomPreMs = 160.0, kSpringPreMs = 170.0;
 constexpr int kKey = 8;   // the most parameters a pedal has
 
@@ -337,8 +369,7 @@ public:
         for (auto& d : th_) d.prepare(static_cast<std::uint32_t>(0.105 * fs) + 8);
         for (auto& s : ps_) s.prepare(fs, 40.0);
         for (auto& s : psBass_) s.prepare(fs, 80.0);
-        for (auto& d : echo_) d.prepare(static_cast<std::uint32_t>(kEchoMaxS * fs) + 8);
-        for (auto& d : flip_) d.prepare(static_cast<std::uint32_t>(2.0 * kFlipMaxS * fs) + 16);
+        for (auto& d : long_) d.prepare(static_cast<std::uint32_t>(2.0 * kSyncMaxS * fs) + 16);   // REVERSE reads two pieces back
         for (auto& d : pre_) d.prepare(static_cast<std::uint32_t>(std::max(kRoomPreMs, kSpringPreMs) * 0.001 * fs) + 8);
         tail_.prepare(fs, 2.0);
         early_.prepare(fs, 130.0);
@@ -406,8 +437,7 @@ private:
         for (auto& d : th_) d.clear();
         for (auto& s : ps_) s.clear();
         for (auto& s : psBass_) s.clear();
-        for (auto& d : echo_) d.clear();
-        for (auto& d : flip_) d.clear();
+        for (auto& d : long_) d.clear();
         for (auto& d : pre_) d.clear();
         tail_.clear();
         early_.clear();
@@ -424,7 +454,10 @@ private:
         fbL_ = fbR_ = 0.0f;
         lpE_[0] = lpE_[1] = 0.0f;
         lastWet_[0] = lastWet_[1] = 0.0f;
-        flipK_ = flipN_ = 0;
+        flipK_ = flipN_ = flipWant_ = 0;
+        flipStill_ = 0.0f;
+        flipFade_ = 1.0f;
+        echoFar_ = false;
         key_.fill(-1e9f);
         design();
         for (int k = 0; k < kSm; ++k) sm_[k].prepare(fs_, 20, target(k));
@@ -463,12 +496,14 @@ private:
     double beats(int note) const noexcept { return kNoteBeats[pick(note, kNotes - 1)]; }
     double rateHz(int sync, int note, int rate) const noexcept { return p(sync) >= 0.5f ? tempo() / 60.0 / beats(note) : p(rate); }
     float echoSamples() const noexcept {
-        const double s = p(EcSync) >= 0.5f ? beats(EcNote) * 60.0 / tempo() : p(EcTime);
-        return static_cast<float>(std::clamp(s, 0.001, kEchoMaxS) * fs_);
+        const bool sync = p(EcSync) >= 0.5f;
+        const double s = sync ? beats(EcNote) * 60.0 / tempo() : p(EcTime);
+        return static_cast<float>(std::clamp(s, 0.001, sync ? kSyncMaxS : kEchoMaxS) * fs_);
     }
     int flipSamples() const noexcept {
-        const double s = p(FeSync) >= 0.5f ? beats(FeNote) * 60.0 / tempo() : p(FeTime);
-        return std::max(16, static_cast<int>(std::clamp(s, 0.005, kFlipMaxS) * fs_));
+        const bool sync = p(FeSync) >= 0.5f;
+        const double s = sync ? beats(FeNote) * 60.0 / tempo() : p(FeTime);
+        return std::max(16, static_cast<int>(std::clamp(s, 0.005, sync ? kSyncMaxS : kFlipMaxS) * fs_));
     }
     float volumeGain() const noexcept {
         const float lo = std::min(p(VlMin), p(VlMax)), hi = p(VlMax), v = p(VlVolume) * 0.01f;
@@ -830,9 +865,15 @@ private:
         const float hcHz = std::min(p(EcHighCut) * 1000.0f, static_cast<float>(fs_) * 0.45f);
         const float a = std::exp(-2.0f * static_cast<float>(std::numbers::pi) * hcHz / static_cast<float>(fs_));
         const float wM = target(0), wT = target(1), wFb = target(2), wSt = target(3);
+        // past 2 s (SYNC only) the glide to a new time needs finer steps than a float has
+        const bool far = wT > static_cast<float>(kEchoMaxS * fs_);
+        if (far && !echoFar_) echoT_ = sm_[1].cur;
+        if (!far && echoFar_) sm_[1].cur = static_cast<float>(echoT_);
+        echoFar_ = far;
         for (std::uint32_t i = 0; i < n; ++i) {
-            const float m = sm_[0].next(wM), t = sm_[1].next(wT), fb = sm_[2].next(wFb), s = sm_[3].next(wSt);
-            const float wl = echo_[0].read(t - 1.0f), wr = echo_[1].read(t - 1.0f);
+            if (far) echoT_ = wT + sm_[1].coef * (echoT_ - wT);
+            const float m = sm_[0].next(wM), t = far ? static_cast<float>(echoT_) : sm_[1].next(wT), fb = sm_[2].next(wFb), s = sm_[3].next(wSt);
+            const float wl = long_[0].read(t - 1.0f), wr = long_[1].read(t - 1.0f);
             // the loop's high cut
             lpE_[0] = wl + a * (lpE_[0] - wl);
             lpE_[1] = wr + a * (lpE_[1] - wr);
@@ -840,22 +881,37 @@ private:
             const float back[2] = {(1.0f - s) * lpE_[0] + s * lpE_[1], (1.0f - s) * lpE_[1] + s * lpE_[0]};
             const float mono = 0.5f * (L[i] + R[i]);
             const float inL = (1.0f - s) * L[i] + s * mono, inR = (1.0f - s) * R[i];
-            echo_[0].write(inL + std::tanh(fb * back[0]));
-            echo_[1].write(inR + std::tanh(fb * back[1]));
+            long_[0].write(inL + std::tanh(fb * back[0]));
+            long_[1].write(inR + std::tanh(fb * back[1]));
             L[i] = dryOf(m) * L[i] + wetOf(m) * wl;
             R[i] = dryOf(m) * R[i] + wetOf(m) * wr;
         }
     }
 
     // REVERSE: each piece of TIME is played backwards by two heads half a piece apart, each faded in and
-    // out (sin^2), so together they hold a steady level. A new TIME is taken up at the start of a piece.
+    // out (sin^2), so together they hold a steady level. A new TIME is taken up at the start of a piece; when that is
+    // more than a second away (the long SYNC NOTES) and the new TIME has settled, the piece is cut short with a quick fade.
+    // Off REVERSE the pitch shifter's own delay (about 20 ms) counts as part of a SYNC NOTE.
     void flipEcho(float* L, float* R, std::uint32_t n) noexcept {
         const bool rev = p(FeReverse) >= 0.5f;
         const float st = p(FeStereo) * 0.01f;
         const float wM = target(0), wFb = target(1), wPitch = target(2);
         const float pi = static_cast<float>(std::numbers::pi);
+        const bool sync = p(FeSync) >= 0.5f;
+        const float rest = ps_[0].rest();
+        const int want = flipSamples();
+        flipStill_ = want == flipWant_ ? flipStill_ + static_cast<float>(n / fs_) : 0.0f;
+        flipWant_ = want;
+        const bool cut = want != flipN_ && flipK_ > static_cast<int>(fs_) && flipStill_ > 0.1f;
+        const float fadeStep = static_cast<float>(1.0 / (0.01 * fs_));
         for (std::uint32_t i = 0; i < n; ++i) {
             const float m = sm_[0].next(wM), fb = sm_[1].next(wFb), ratio = sm_[2].next(wPitch);
+            if (cut && want != flipN_) {
+                flipFade_ = std::max(0.0f, flipFade_ - fadeStep);
+                if (flipFade_ == 0.0f) flipK_ = 0;
+            } else if (flipFade_ < 1.0f) {
+                flipFade_ = std::min(1.0f, flipFade_ + fadeStep);
+            }
             if (flipK_ <= 0 || flipN_ <= 0) {
                 flipN_ = flipSamples();
                 flipK_ = flipN_;
@@ -866,9 +922,10 @@ private:
             const float in[2] = {L[i], R[i]};
             float out[2];
             for (int c = 0; c < 2; ++c) {
-                auto& line = flip_[c];
+                auto& line = long_[c];
                 line.write(in[c] + fb * lastWet_[c]);
-                float y = 0.0f;
+                float y = 0.0f, past = 0.0f;   // past: what goes round the shifter
+                bool round = false;
                 if (rev) {
                     // the right side's pieces start STEREO x a quarter piece later
                     const int kc = (k + (c ? static_cast<int>(st * 0.25f * static_cast<float>(N)) : 0)) % N;
@@ -877,9 +934,17 @@ private:
                     const float w2 = std::sin(pi * static_cast<float>(k2) / static_cast<float>(N));
                     y = w1 * w1 * line.read(2.0f * static_cast<float>(kc)) + w2 * w2 * line.read(2.0f * static_cast<float>(k2));
                 } else {
-                    y = line.read(static_cast<float>(N) * (c ? 1.0f + 0.15f * st : 1.0f) - 1.0f);
+                    const float d = static_cast<float>(N) * (c ? 1.0f + 0.15f * st : 1.0f);
+                    y = line.read(sync ? std::max(d - rest, 0.0f) : d - 1.0f);
+                    round = sync && d < rest && wPitch == 1.0f;   // a note shorter than the shifter's own delay, and no PITCH to do
+                    if (round) past = line.read(d);
+                }
+                if (flipFade_ < 1.0f) {
+                    y *= flipFade_;
+                    past *= flipFade_;
                 }
                 y = ps_[c].tick(y, ratio);
+                if (round) y = past;
                 lastWet_[c] = y;
                 out[c] = dryOf(m) * in[c] + wetOf(m) * y;
             }
@@ -1012,9 +1077,13 @@ private:
     Svf svf_[2];
     float wahEnv_ = 0.0f;
     // space
-    hc::fx::DelayLine echo_[2], flip_[2], pre_[2];
+    hc::fx::DelayLine pre_[2];
+    LongLine long_[2];   // ECHO, FLIP ECHO
     float lpE_[2]{}, lastWet_[2]{};
-    int flipK_ = 0, flipN_ = 0;
+    int flipK_ = 0, flipN_ = 0, flipWant_ = 0;
+    float flipStill_ = 0.0f, flipFade_ = 1.0f;   // FLIP ECHO: how long the asked TIME has stood still (s), the fade around a cut piece
+    double echoT_ = 0.0;                         // ECHO: the gliding time past 2 s
+    bool echoFar_ = false;
     hideout::Tail tail_;
     hideout::Early early_;
     std::array<std::array<SpringLine, 3>, 2> spring_;

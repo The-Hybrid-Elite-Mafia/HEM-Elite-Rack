@@ -139,7 +139,8 @@ inline constexpr int kTaps = 6, kStride = 8;
 enum TapP : int { On, Delay, Gain, Rotate, EqOn, EqType, EqFreq, EqGain };   // tap t's control k: t * kStride + k
 enum P : int { DirectOn = kTaps * kStride, DirectGain, DirectRotate, Sync, Bpm, Grid, Snap, Tap,
                ModOn, ModSync, ModRate, ModNote, ModDepth,
-               FbOn, FbMode, FbGain, FbDelay, FbRotate, FbFilter, FbFreq, FbFilterGain, Output, Reset, kCount };
+               FbOn, FbMode, FbGain, FbDelay, FbRotate, FbFilter, FbFreq, FbFilterGain, Output, Reset,
+               TappedBpm, kCount };   // TappedBpm: the tempo TAP has set, 0 = none (saved, not a control)
 constexpr int tap(int t, int k) noexcept { return t * kStride + k; }
 } // namespace sixshooter
 
@@ -167,7 +168,7 @@ enum P : int { Sync, Rate, Factor, Wave, AmDepth, AmOn, AmPhase, FmDepth, FmOn, 
 
 namespace swerve {
 enum P : int { Delay, Depth, Rate, Sync, Wave, Tie, Hold, StereoOffset, Feedback, LoopFlip, Mix, WetFlip, FilterType, FilterFreq, Tape,
-               Gain, Reset, kCount };
+               Gain, Reset, TieProduct, kCount };   // TieProduct: the RATE x DEPTH that TIE holds, -1 = none yet (saved, not a control)
 } // namespace swerve
 namespace coldcase {
 enum P : int { Notches, Half, Depth, NotchFlip, StereoSpread, LowCutOn, LowCut, Run, Wave, Rate, Multiplier, Tempo, Bpm, LowHz, HighHz,
@@ -215,7 +216,7 @@ enum P : int { Amount, Front, Rotate, Head, Arc, MuteL, MuteR, Output, kCount };
 
 namespace deaddrop {
 enum P : int { Sync, Bpm, Time, Note, Tap, Dual, TimeR, NoteR, Feedback, PingPong, PingStart, PhaseL, PhaseR, HighPass, LowPass, Link,
-               ModDepth, ModRate, Analog, LoFi, Mix, Output, kCount };
+               ModDepth, ModRate, Analog, LoFi, Mix, Output, TappedTime, kCount };   // TappedTime: what TAP has set, s, 0 = none (saved, not a control)
 } // namespace deaddrop
 
 [[nodiscard]] std::unique_ptr<hc::fx::Effect> makeFixer();

@@ -737,7 +737,7 @@ void FaceView::consoleCurve(const Ctx& c, const Widget& w) const {
     }
 }
 
-// TAPE: a VU meter (0 VU = -18 dBFS), its scale linear in voltage like the real thing.
+// TAPE: a VU meter (the plug-in's meter is in VU already: VU ZERO is in it), its scale linear in voltage like the real thing.
 void FaceView::vuMeter(const Ctx& c, const Widget& w) const {
     Renderer& r = c.r;
     const float z = c.z;
@@ -745,7 +745,7 @@ void FaceView::vuMeter(const Ctx& c, const Widget& w) const {
     const int ch = std::clamp(w.choice, 0, 1);
     const int calIdx = std::clamp(static_cast<int>(std::lround(plain(c.host, rack::tape::VuCal))), 0, 3);
     const float cal = rack::tape::kVuCalDbfs[calIdx];
-    const float vu = std::clamp(c.feed.meterDb(ch) - cal, -22.0f, 4.0f);
+    const float vu = std::clamp(c.feed.meterDb(ch), -22.0f, 4.0f);
     if (vu_[ch] > 50.0f) vu_[ch] = vu;
     vu_[ch] += (vu - vu_[ch]) * 0.35f;
     const float px = d.cx(), py = d.bottom() - 30 * z, R = std::min(d.w * 0.44f, d.h * 0.78f);

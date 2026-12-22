@@ -29,7 +29,7 @@ const ParamInfo kParams[kCount] = {
     {"output", "Output", "dB", -18.0f, 18.0f, 0.0f},
     {"vucal", "VU Zero", "", 0, 3, 2, Taper::Choice, kCalN},
 };
-const hc::fx::MeterInfo kMeters[] = {{"VU L", "dB", -40.0f, 6.0f}, {"VU R", "dB", -40.0f, 6.0f}};
+const hc::fx::MeterInfo kMeters[] = {{"VU L", "VU", -40.0f, 6.0f}, {"VU R", "VU", -40.0f, 6.0f}};
 
 // Tape's curve: soft and a little lopsided (even harmonics), tightening smoothly toward the top.
 inline float tapeCurve(float x) noexcept {
@@ -148,7 +148,9 @@ public:
                 ms_[c] += (static_cast<double>(x) * x - ms_[c]) * vuK;
             }
         }
-        for (int c = 0; c < 2; ++c) publishMeter(c, static_cast<float>(10.0 * std::log10(std::max(2.0 * ms_[c], 1e-10))));
+        // VU ZERO: the level that reads 0 VU
+        const float zero = kVuCalDbfs[std::clamp(static_cast<int>(std::lround(p(VuCal))), 0, 3)];
+        for (int c = 0; c < 2; ++c) publishMeter(c, static_cast<float>(10.0 * std::log10(std::max(2.0 * ms_[c], 1e-10))) - zero);
     }
 
 private:

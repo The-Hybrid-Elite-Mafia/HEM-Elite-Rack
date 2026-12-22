@@ -63,6 +63,7 @@ const ParamInfo kParams[kCount] = {
     {"output", "Output", "dB", -18.0f, 18.0f, 0.0f},
     {"trim", "Trim", "", 0, 1, 0, Taper::Toggle, kPushN},
     {"dither", "Dither", "", 0, 1, 1, Taper::Toggle, kOnOff},
+    {"trimdb", "Trim Gain", "dB", -60.0f, 24.0f, 0.0f},   // what TRIM has set (saved, not a control)
 };
 } // namespace lin
 #undef HEM_BAND
@@ -99,9 +100,11 @@ public:
         clean_.prepare(fs, latency());
     }
     void reset() noexcept override {
+        if constexpr (kLinear) {
+            trimDb_ = p(straightedge::TrimDb);
+            pushSeen_ = p(straightedge::Trim);
+        }
         eng_.reset(settings());
-        trimDb_ = 0.0f;
-        if constexpr (kLinear) pushSeen_ = p(straightedge::Trim);
         publishReduction(0.0f);
         for (int b = 0; b <= kB; ++b) publishMeter(b, b < kB ? 0.0f : -100.0f);
         clean_.reset(isClean());
@@ -113,9 +116,15 @@ public:
     }
     void processInner(float* L, float* R, std::uint32_t n) noexcept {
         if constexpr (kLinear) {
+            if (p(straightedge::TrimDb) != trimDb_) {   // a project or preset was loaded: take its trim (its TRIM is no push)
+                trimDb_ = p(straightedge::TrimDb);
+                pushSeen_ = p(straightedge::Trim);
+                eng_.clearPeak();
+            }
             if (p(straightedge::Trim) != pushSeen_) {   // TRIM pushed: bring the loudest peak since the last push to 0 dBFS
                 pushSeen_ = p(straightedge::Trim);
-                if (eng_.outPeakDb() > -99.0f) trimDb_ = std::clamp(trimDb_ - eng_.outPeakDb(), -60.0f, 24.0f);
+                if (eng_.outPeakDb() > -99.0f) set(straightedge::TrimDb, std::clamp(trimDb_ - eng_.outPeakDb(), -60.0f, 24.0f));
+                trimDb_ = p(straightedge::TrimDb);
                 eng_.clearPeak();
             }
         }
@@ -142,7 +151,7 @@ private:
         }
         if (p(kM) < 0.0f || p(kM + 1) != 0.0f || p(kM + 2) != 0.0f) return false;
         if constexpr (kLinear) {
-            if (p(straightedge::Output) != 0.0f || p(straightedge::Trim) >= 0.5f || p(straightedge::Makeup) >= 0.5f) return false;
+            if (p(straightedge::Output) != 0.0f || p(straightedge::Trim) >= 0.5f || p(straightedge::TrimDb) != 0.0f || p(straightedge::Makeup) >= 0.5f) return false;
         } else {
             if (p(territory::Output) != 0.0f) return false;
         }
@@ -183,7 +192,7 @@ private:
     }
 
     MultiDyn<kB, kLinear> eng_;
-    float trimDb_ = 0.0f, pushSeen_ = 0.0f;
+    float trimDb_ = 0.0f, pushSeen_ = 0.0f;   // trimDb_: the TrimDb parameter as last seen (saved; a push or a load changes it)
 };
 
 } // namespace

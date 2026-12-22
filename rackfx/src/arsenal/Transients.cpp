@@ -45,6 +45,7 @@ const ParamInfo kParams[kCount] = {
     {"release", "Release", "ms", 0.5f, 500.0f, 10.0f, Taper::Log},
     {"output", "Output", "dB", -18.0f, 18.0f, 0.0f},
     {"trim", "Trim", "", 0, 1, 0, Taper::Toggle, kPushN},
+    {"trimdb", "Trim Gain", "dB", -60.0f, 24.0f, 0.0f},   // what TRIM has set (saved, not a control)
 };
 const hc::fx::MeterInfo kMeters[] = {{"GAIN", "dB", -24.0f, 18.0f, true}, {"OUTPUT", "dBFS", -60.0f, 3.0f}};
 
@@ -56,8 +57,8 @@ public:
     void prepare(double fs, std::uint32_t) override { fs_ = fs; reset(); }
     void reset() noexcept override {
         sh_.clear();
-        out_.prepare(fs_, 30, hc::fx::dbToGain(p(Output)));
-        trimDb_ = 0.0f;
+        trimDb_ = p(TrimDb);
+        out_.prepare(fs_, 30, hc::fx::dbToGain(p(Output) + trimDb_));
         push_ = p(Trim);
         pk_.clear();
         publishMeter(0, 0.0f);
@@ -65,9 +66,15 @@ public:
         publishReduction(0.0f);
     }
     void process(float* L, float* R, std::uint32_t n) noexcept override {
+        if (p(TrimDb) != trimDb_) {   // a project or preset was loaded: take its trim (its TRIM is no push)
+            trimDb_ = p(TrimDb);
+            push_ = p(Trim);
+            pk_.clear();
+        }
         if (p(Trim) != push_) {
             push_ = p(Trim);
-            if (pk_.hold > -99.0f) trimDb_ = std::clamp(trimDb_ - pk_.hold, -60.0f, 24.0f);
+            if (pk_.hold > -99.0f) set(TrimDb, std::clamp(trimDb_ - pk_.hold, -60.0f, 24.0f));
+            trimDb_ = p(TrimDb);
             pk_.clear();
         }
         const float slowUp = coefMs(fs_, p(Duration)), down = coefMs(fs_, 30.0);
@@ -90,7 +97,7 @@ private:
     double fs_ = 48000.0;
     Shaper sh_;
     hc::fx::Smoothed out_;
-    float trimDb_ = 0.0f, push_ = 0.0f;
+    float trimDb_ = 0.0f, push_ = 0.0f;   // trimDb_: the TrimDb parameter as last seen (saved; a push or a load changes it)
     maxim::PeakHold pk_;
 };
 } // namespace hm
@@ -109,6 +116,7 @@ const ParamInfo kParams[kCount] = {
     {"release", "Release", "ms", 0.5f, 500.0f, 10.0f, Taper::Log},
     {"output", "Output", "dB", -18.0f, 18.0f, 0.0f},
     {"trim", "Trim", "", 0, 1, 0, Taper::Toggle, kPushN},
+    {"trimdb", "Trim Gain", "dB", -60.0f, 24.0f, 0.0f},   // what TRIM has set (saved, not a control)
 };
 #undef HEM_BAND
 const hc::fx::MeterInfo kMeters[] = {{"BAND 1", "dB", -24.0f, 18.0f, true}, {"BAND 2", "dB", -24.0f, 18.0f, true}, {"BAND 3", "dB", -24.0f, 18.0f, true},
@@ -129,8 +137,8 @@ public:
     void reset() noexcept override {
         for (auto& x : xo_) x.clear();
         for (auto& s : sh_) s.clear();
-        out_.prepare(fs_, 30, hc::fx::dbToGain(p(Output)));
-        trimDb_ = 0.0f;
+        trimDb_ = p(TrimDb);
+        out_.prepare(fs_, 30, hc::fx::dbToGain(p(Output) + trimDb_));
         push_ = p(Trim);
         pk_.clear();
         for (int b = 0; b < kBands; ++b) publishMeter(b, 0.0f);
@@ -144,9 +152,15 @@ public:
         clean_.apply(L, R, n, isClean());
     }
     void processInner(float* L, float* R, std::uint32_t n) noexcept {
+        if (p(TrimDb) != trimDb_) {   // a project or preset was loaded: take its trim (its TRIM is no push)
+            trimDb_ = p(TrimDb);
+            push_ = p(Trim);
+            pk_.clear();
+        }
         if (p(Trim) != push_) {
             push_ = p(Trim);
-            if (pk_.hold > -99.0f) trimDb_ = std::clamp(trimDb_ - pk_.hold, -60.0f, 24.0f);
+            if (pk_.hold > -99.0f) set(TrimDb, std::clamp(trimDb_ - pk_.hold, -60.0f, 24.0f));
+            trimDb_ = p(TrimDb);
             pk_.clear();
         }
         const float slowUp = coefMs(fs_, p(Duration)), down = coefMs(fs_, 30.0), att = coefMs(fs_, 0.1);
@@ -193,13 +207,13 @@ private:
         using namespace fourkings;
         for (int b = 0; b < kBands; ++b)
             if (p(band(b, On)) >= 0.5f && p(band(b, Range)) != 0.0f) return false;
-        return p(MRange) == 0.0f && p(Output) == 0.0f && p(Trim) < 0.5f;
+        return p(MRange) == 0.0f && p(Output) == 0.0f && p(Trim) < 0.5f && p(TrimDb) == 0.0f;
     }
     double fs_ = 48000.0;
     Crossover<kBands> xo_[2];
     Shaper sh_[kBands];
     hc::fx::Smoothed out_;
-    float trimDb_ = 0.0f, push_ = 0.0f;
+    float trimDb_ = 0.0f, push_ = 0.0f;   // trimDb_: the TrimDb parameter as last seen (saved; a push or a load changes it)
     maxim::PeakHold pk_;
 };
 } // namespace fk

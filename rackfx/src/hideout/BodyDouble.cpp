@@ -2,7 +2,10 @@
 //
 // Each voice: its own delay line (the input, plus its own feedback through the HI-PASS), then a pitch
 // shifter (window by RANGE) at DETUNE + MOD (+ an octave down with OCTAVE), then the voices' shelves,
-// GAIN and PAN. The direct path waits half the shifter's window when ALIGN DIRECT is on.
+// GAIN and PAN. The shifter itself is half its window late (7 ms, or 24 ms with LOWEST NOTE at 20 HZ): that
+// counts as part of DELAY, so a voice and its repeats come when DELAY says. Without DRY IN TIME a DELAY shorter
+// than that cannot be had (the voice comes as soon as it can); with it the direct path waits that long, and any
+// DELAY from 0 up is right.
 #include "hem/rack/CleanPass.hpp"
 #include "hem/rack/Hideout.hpp"
 
@@ -74,6 +77,7 @@ public:
         for (auto& d : late_) d.prepare(static_cast<std::uint32_t>(0.105 * fs) + 8);
         for (auto& v : shift_)
             for (int r = 0; r < 2; ++r) v[r].prepare(fs, kWinMs[r]);
+        for (auto& d : wait_) d.prepare(static_cast<std::uint32_t>(0.03 * fs) + 8);
         direct_[0].prepare(static_cast<std::uint32_t>(0.03 * fs) + 8);
         direct_[1].prepare(static_cast<std::uint32_t>(0.03 * fs) + 8);
         reset();
@@ -81,6 +85,7 @@ public:
     }
     void reset() noexcept override {
         for (auto& d : late_) d.clear();
+        for (auto& d : wait_) d.clear();
         for (auto& v : shift_) for (auto& s : v) s.clear();
         for (auto& d : direct_) d.clear();
         for (auto& v : eq_) for (auto& b : v) b.clear();
@@ -111,7 +116,7 @@ public:
         const int range = pick(p(Range), 1);
         const bool split = p(Routing) >= 0.5f, lowOn = p(LowOn) >= 0.5f, highOn = p(HighOn) >= 0.5f;
         const auto alignN = p(AlignDirect) >= 0.5f ? static_cast<std::uint32_t>(kWinMs[range] * 0.5 * 0.001 * fs_) : 0u;
-        float gl[kVoices], gr[kVoices], dly[kVoices], fbk[kVoices], cents[kVoices], depth[kVoices];
+        float gl[kVoices], gr[kVoices], dly[kVoices], wait[kVoices], fbk[kVoices], cents[kVoices], depth[kVoices];
         double rate[kVoices];
         bool on[kVoices], oct[kVoices];
         for (int v = 0; v < kVoices; ++v) {
@@ -120,7 +125,10 @@ public:
             panGains(p(voice(v, Pan)), gl[v], gr[v]);
             gl[v] *= g;
             gr[v] *= g;
-            dly[v] = p(voice(v, Delay)) * 0.001f * static_cast<float>(fs_);
+            // the loop is DELAY long, the shifter's own delay included; with DRY IN TIME the way in makes up for what the dry waits
+            const float label = p(voice(v, Delay)) * 0.001f * static_cast<float>(fs_), rest = shift_[v][range].rest();
+            dly[v] = std::max(label - (alignN > 0 ? std::ceil(rest) : rest), 0.0f);
+            wait[v] = alignN > 0 ? label - dly[v] : 0.0f;
             fbk[v] = p(voice(v, Feedback)) * 0.01f;
             cents[v] = p(voice(v, Detune));
             depth[v] = p(voice(v, ModDepth));
@@ -137,9 +145,10 @@ public:
             float yl = 0.0f, yr = 0.0f;
             for (int v = 0; v < kVoices; ++v) {
                 const float src = split ? (v % 2 == 0 ? xl : xr) : 0.5f * (xl + xr);
-                const float in = src + fbk[v] * fbHp_[v].tick(fb_[v]);
+                wait_[v].write(src);
+                const float in = wait_[v].read(wait[v]) + fbk[v] * fbHp_[v].tick(fb_[v]);
                 late_[v].write(in);
-                const float late = late_[v].read(std::max(dly[v], 0.0f));
+                const float late = late_[v].read(dly[v]);
                 const float c = cents[v] + depth[v] * static_cast<float>(std::sin(2.0 * std::numbers::pi * ph_[v]));
                 ph_[v] += rate[v];
                 ph_[v] -= std::floor(ph_[v]);
@@ -190,7 +199,7 @@ private:
     }
 
     double fs_ = 48000.0, ph_[kVoices]{};
-    hc::fx::DelayLine late_[kVoices], direct_[2];
+    hc::fx::DelayLine wait_[kVoices], late_[kVoices], direct_[2];
     PitchShift shift_[kVoices][2];
     hc::fx::Biquad eq_[kVoices][2], fbHp_[kVoices];
     std::array<float, 5> key_{};

@@ -83,6 +83,8 @@ public:
         old_ = head_;
         fadeLeft_ = 0;
     }
+    // how late the sound comes out at ratio 1 (samples)
+    float rest() const noexcept { return 1.0f + 0.5f * win_; }
     // ratio = output pitch / input pitch (e.g. 2^(cents/1200)); 0.5 .. 2
     float tick(float x, float ratio) noexcept {
         d_.write(x);

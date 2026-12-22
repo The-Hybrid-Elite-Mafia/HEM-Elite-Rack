@@ -148,7 +148,9 @@ bool writeText(IBStream* s, const std::string& t) {
     int32 w = 0;
     return s->write(const_cast<char*>(t.data()), static_cast<int32>(t.size()), &w) == kResultOk && w == static_cast<int32>(t.size());
 }
-bool readState(IBStream* s, hc::fx::Effect& e, bool& bypass) {
+// firstStored: PluginInfo's, where the plug-in's memory starts. Memory a state does not carry (saved by an older version)
+// goes back to its default: what is there now belongs to the settings being replaced.
+bool readState(IBStream* s, hc::fx::Effect& e, bool& bypass, int firstStored) {
     if (!s) return false;
     std::string text;
     char buf[4096];
@@ -162,6 +164,7 @@ bool readState(IBStream* s, hc::fx::Effect& e, bool& bypass) {
     std::istringstream in(text.substr(sizeof(kStateMagic) - 1));
     std::string line;
     const auto ps = e.params();
+    std::vector<bool> seen(ps.size(), false);
     while (std::getline(in, line)) {
         const auto eq = line.find('=');
         if (eq == std::string::npos) continue;
@@ -169,8 +172,11 @@ bool readState(IBStream* s, hc::fx::Effect& e, bool& bypass) {
         const float v = std::strtof(line.c_str() + eq + 1, nullptr);
         if (k == "bypass") { bypass = v >= 0.5f; continue; }
         for (std::size_t i = 0; i < ps.size(); ++i)
-            if (k == ps[i].id) { e.set(static_cast<int>(i), v); break; }   // unknown ids (other versions) are skipped
+            if (k == ps[i].id) { e.set(static_cast<int>(i), v); seen[i] = true; break; }   // unknown ids (other versions) are skipped
     }
+    if (firstStored >= 0)
+        for (auto i = static_cast<std::size_t>(firstStored); i < ps.size(); ++i)
+            if (!seen[i]) e.set(static_cast<int>(i), ps[i].def);
     return true;
 }
 
@@ -348,7 +354,7 @@ public:
 
     tresult PLUGIN_API setState(IBStream* state) SMTG_OVERRIDE {
         bool b = bypass_;
-        if (!readState(state, *fx_, b)) return kResultFalse;
+        if (!readState(state, *fx_, b, info_->firstStored)) return kResultFalse;
         bypass_ = b;
         return kResultOk;
     }
@@ -678,7 +684,7 @@ public:
 
     tresult PLUGIN_API setComponentState(IBStream* state) SMTG_OVERRIDE {
         bool bypass = false;
-        if (!readState(state, *fx_, bypass)) return kResultFalse;
+        if (!readState(state, *fx_, bypass, info_->firstStored)) return kResultFalse;
         const auto ps = fx_->params();
         for (std::size_t i = 0; i < ps.size(); ++i) setParamNormalized(static_cast<Vst::ParamID>(i), hc::fx::toNormalized(ps[i], fx_->get(static_cast<int>(i))));
         setParamNormalized(kBypassId, bypass ? 1.0 : 0.0);

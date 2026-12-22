@@ -45,6 +45,7 @@ const ParamInfo kParams[kCount] = {
     {"lofi", "Lo-Res", "", 0, 1, 0, Taper::Toggle, kOnOff},
     {"mix", "Mix", "%", 0.0f, 100.0f, 0.0f},
     {"output", "Output", "dB", -18.0f, 18.0f, 0.0f},
+    {"taptime", "Tapped Time", "s", 0.0f, 3.5f, 0.0f},   // what TAP has set, 0 = none (saved, not a control)
 };
 const hc::fx::MeterInfo kMeters[] = {{"OUTPUT", "dBFS", -48.0f, 0.0f}};
 constexpr double kLineS = 3.7;
@@ -86,8 +87,7 @@ public:
         rng_ = 0x51ED270Bu;
         push_ = p(Tap);
         since_ = 1e9;
-        tapS_ = 0.0;
-        tapKey_ = {p(Sync), p(Time), p(Note), p(Bpm)};
+        syncTap();
         mix_.prepare(fs_, 20, p(Mix) * 0.01f);
         out_.prepare(fs_, 20, hc::fx::dbToGain(p(Output)));
         meterHold_.clear();
@@ -95,23 +95,24 @@ public:
     }
     void process(float* L, float* R, std::uint32_t n) noexcept override {
         design();
+        syncTap();
         // TAP: two presses 0.05–3.5 s apart; it holds until SYNC, TIME, NOTE or BPM is moved
         since_ += n;
         if (p(Tap) != push_) {
             push_ = p(Tap);
             const double s = (since_ - n) / fs_;
             if (s >= 0.05 && s <= 3.5) {
-                tapS_ = s;
-                tapKey_ = {p(Sync), p(Time), p(Note), p(Bpm)};
+                set(TappedTime, static_cast<float>(s));
+                tapS_ = p(TappedTime);
+                tapKey_ = tapKeys();
             }
             since_ = n;
         }
-        if (std::array<float, 4>{p(Sync), p(Time), p(Note), p(Bpm)} != tapKey_) tapS_ = 0.0;
         const int sync = pick(p(Sync), 2);
         double bpm = sync == 0 ? tempo() : p(Bpm);
-        if (tapS_ > 0.0 && sync == 1) bpm = 60.0 / tapS_;   // BPM: the taps set the tempo (a quarter note)
+        if (tapS_ > 0.0 && sync == 1) bpm = 60.0 / static_cast<double>(tapS_);   // BPM: the taps set the tempo (a quarter note)
         auto timeMs = [&](int timeP, int noteP) {
-            if (sync == 2) return tapS_ > 0.0 ? tapS_ * 1000.0 : static_cast<double>(p(timeP));
+            if (sync == 2) return tapS_ > 0.0f ? static_cast<double>(tapS_) * 1000.0 : static_cast<double>(p(timeP));
             int note = pick(p(noteP), kNotes - 1);
             if (tapS_ > 0.0 && sync == 0) {   // HOST: the tapped time, snapped to the nearest note
                 double best = 1e9;
@@ -187,6 +188,19 @@ public:
     }
 
 private:
+    std::array<float, 4> tapKeys() const noexcept { return {p(Sync), p(Time), p(Note), p(Bpm)}; }
+    // The tapped time lives in TappedTime, so it is saved: a value we did not set came from a project or preset
+    // (its knobs came with it); a knob moved since the taps ends it.
+    void syncTap() noexcept {
+        if (p(TappedTime) != tapS_) {
+            tapS_ = p(TappedTime);
+            tapKey_ = tapKeys();
+            push_ = p(Tap);
+        } else if (tapS_ > 0.0f && tapKeys() != tapKey_) {
+            tapS_ = 0.0f;
+            set(TappedTime, 0.0f);
+        }
+    }
     void design() noexcept {
         const std::array<float, 4> now{p(HighPass), p(LowPass), p(Link), p(Analog)};
         if (now == key_) return;
@@ -205,12 +219,12 @@ private:
         }
     }
 
-    double fs_ = 48000.0, ph_ = 0.0, since_ = 1e9, tapS_ = 0.0;
+    double fs_ = 48000.0, ph_ = 0.0, since_ = 1e9;
     hc::fx::DelayLine line_[2];
     hc::fx::Biquad hp_[2], lp_[2], dark_[2];
     std::array<float, 4> key_{}, tapKey_{};
     bool hpOn_ = false, lpOn_ = false;
-    float dly_[2]{-1.0f, -1.0f}, hold_[2]{}, push_ = 0.0f;
+    float dly_[2]{-1.0f, -1.0f}, hold_[2]{}, push_ = 0.0f, tapS_ = 0.0f;
     maxim::PeakHold meterHold_;
     int holdN_ = 0;
     std::uint32_t rng_ = 0x51ED270Bu;

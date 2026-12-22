@@ -130,7 +130,7 @@ inline constexpr int kBands = 5, kPerBand = 7;
 enum BandP : int { Threshold, Gain, Range, Attack, Release, Solo, Bypass };
 inline constexpr int band(int b, int k) noexcept { return b * kPerBand + k; }
 enum P : int { MThreshold = kBands * kPerBand, MGain, MRange, MAttack, MRelease, X1, X2, X3, X4, Makeup, Adaptive, ReleaseMode,
-               Behavior, Knee, Output, Trim, Dither, kCount };
+               Behavior, Knee, Output, Trim, Dither, TrimDb, kCount };   // TrimDb: what TRIM has set (saved, not a control)
 inline constexpr std::uint32_t kLatency = 2559;
 } // namespace straightedge
 
@@ -188,14 +188,14 @@ enum P : int { Attack, AttackSens, AttackTime, AttackShape, Sustain, SustainSens
 } // namespace knockout
 
 namespace haymaker {
-enum P : int { Range, Sens, Duration, Release, Output, Trim, kCount };
+enum P : int { Range, Sens, Duration, Release, Output, Trim, TrimDb, kCount };   // TrimDb: what TRIM has set (saved, not a control)
 } // namespace haymaker
 
 namespace fourkings {   // 4 bands: RANGE, SENS, ON; then MASTER RANGE, SENS (added to every band)
 inline constexpr int kBands = 4, kPerBand = 3;
 enum BandP : int { Range, Sens, On };
 inline constexpr int band(int b, int k) noexcept { return b * kPerBand + k; }
-enum P : int { MRange = kBands * kPerBand, MSens, Duration, Release, Output, Trim, kCount };
+enum P : int { MRange = kBands * kPerBand, MSens, Duration, Release, Output, Trim, TrimDb, kCount };   // TrimDb: as in haymaker
 inline constexpr float kCrossHz[3] = {150.0f, 1200.0f, 5000.0f};
 } // namespace fourkings
 

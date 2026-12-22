@@ -63,7 +63,6 @@ std::string displayOnly(const rack::PluginInfo& info, const FaceLayout& L, int i
         if (w.kind == WKind::GrMeter && w.param2 == i) return "picks what the needle shows (FaceView::grMeter)";
     if (info.curve && info.curve->scaleParam == i) return "the EQ graph's scale (CurveInfo::scaleParam)";
     if (info.curve && info.curve->spectrumParam == i) return "the music behind the EQ graph on / off (CurveInfo::spectrumParam)";
-    if (std::string(info.name) == "ARCHIVE" && i == rack::tape::VuCal) return "which dBFS level reads 0 VU on the needles (FaceView::vuMeter)";
     return {};
 }
 

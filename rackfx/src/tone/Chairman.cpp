@@ -45,6 +45,7 @@ const ParamInfo kParams[kCount] = {
     {"trim", "Trim", "", 0, 1, 0, Taper::Toggle, kPushN},
     {"meter", "Meter", "", 0, 1, 1, Taper::Choice, kMeterIoN},
     {"vucal", "VU Zero", "dB", 8.0f, 24.0f, 18.0f},
+    {"trimdb", "Trim Gain", "dB", -12.0f, 12.0f, 0.0f},   // what TRIM has set (saved, not a control)
 };
 const hc::fx::MeterInfo kMeters[] = {{"INPUT", "VU", -20.0f, 3.0f}, {"OUTPUT", "VU", -20.0f, 3.0f}};
 constexpr float kMidQ = 1.0f, kShelfQ = 0.7071f;
@@ -85,6 +86,7 @@ public:
         vuOut_.clear();
         dcL_ = dcR_ = 0.0f;
         in_.prepare(fs_, 20, inGain());
+        trimDb_ = p(TrimDb);
         out_.prepare(fs_, 20, hc::fx::dbToGain(p(Output) + trimDb_));
         push_ = p(Trim);
         most_ = 0.0f;
@@ -98,9 +100,15 @@ public:
         clean_.apply(L, R, n, isClean());
     }
     void processInner(float* L, float* R, std::uint32_t n) noexcept {
+        if (p(TrimDb) != trimDb_) {   // a project or preset was loaded: take its trim (its TRIM is no push)
+            trimDb_ = p(TrimDb);
+            push_ = p(Trim);
+            most_ = 0.0f;
+        }
         if (p(Trim) != push_) {
             push_ = p(Trim);
-            if (most_ > 1e-6f) trimDb_ = std::clamp(trimDb_ - dbOf(most_), -12.0f, 12.0f);
+            if (most_ > 1e-6f) set(TrimDb, std::clamp(trimDb_ - dbOf(most_), -12.0f, 12.0f));
+            trimDb_ = p(TrimDb);
             most_ = 0.0f;
         }
         load();
@@ -144,7 +152,7 @@ public:
 
 private:
     // colour controls all at zero: the sound passes untouched (see CleanPass)
-    bool isClean() const noexcept { return p(chairman::Input) == 0.0f && chairman::kHighDb[std::clamp(static_cast<int>(std::lround(p(chairman::High))), 0, 7)] == 0.0f && p(chairman::MidGain) == 0.0f && p(chairman::LowGain) == 0.0f && std::lround(p(chairman::LowCut)) == 0 && std::lround(p(chairman::Analog)) == 0 && p(chairman::Phase) < 0.5f && p(chairman::Output) == 0.0f && p(chairman::Trim) < 0.5f && p(chairman::Source) == params()[chairman::Source].def && p(chairman::Preamp) == params()[chairman::Preamp].def && p(chairman::MidMode) == params()[chairman::MidMode].def && p(chairman::Noise) == params()[chairman::Noise].def; }
+    bool isClean() const noexcept { return p(chairman::Input) == 0.0f && chairman::kHighDb[std::clamp(static_cast<int>(std::lround(p(chairman::High))), 0, 7)] == 0.0f && p(chairman::MidGain) == 0.0f && p(chairman::LowGain) == 0.0f && std::lround(p(chairman::LowCut)) == 0 && std::lround(p(chairman::Analog)) == 0 && p(chairman::Phase) < 0.5f && p(chairman::Output) == 0.0f && p(chairman::Trim) < 0.5f && p(chairman::TrimDb) == 0.0f && p(chairman::Source) == params()[chairman::Source].def && p(chairman::Preamp) == params()[chairman::Preamp].def && p(chairman::MidMode) == params()[chairman::MidMode].def && p(chairman::Noise) == params()[chairman::Noise].def; }
     CleanPass clean_;
     float inGain() const noexcept { return hc::fx::dbToGain(p(Input)) * (p(Phase) >= 0.5f ? -1.0f : 1.0f); }
     // the EQ's four sections from the switches
@@ -171,7 +179,7 @@ private:
     Vu vuIn_, vuOut_;
     hc::fx::Smoothed in_, out_;
     float dcL_ = 0, dcR_ = 0, dcK_ = 0;
-    float trimDb_ = 0.0f, push_ = 0.0f, most_ = 0.0f;   // trimDb_: only a push changes it
+    float trimDb_ = 0.0f, push_ = 0.0f, most_ = 0.0f;   // trimDb_: the TrimDb parameter as last seen (saved; a push or a load changes it)
 };
 
 } // namespace

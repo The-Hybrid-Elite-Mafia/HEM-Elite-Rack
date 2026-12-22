@@ -35,6 +35,7 @@ const ParamInfo kParams[kCount] = {
     {"tape", "Tape", "", 0, 1, 0, Taper::Toggle, kOnOff},
     {"gain", "Gain", "dB", -12.0f, 12.0f, 0.0f},
     {"reset", "Reset Peaks", "", 0, 1, 0, Taper::Toggle, kPushN},
+    {"tieproduct", "Tie Product", "", -1.0f, 2000.0f, -1.0f},   // the RATE x DEPTH that TIE holds, -1 = none yet (saved, not a control)
 };
 const hc::fx::MeterInfo kMeters[] = {{"PEAK L", "dBFS", -60.0f, 6.0f}, {"PEAK R", "dBFS", -60.0f, 6.0f}};
 constexpr double kMaxMs = 41.0;   // twice the longest DELAY, and a little room
@@ -62,13 +63,11 @@ public:
         phase_ = 0.0;
         key_.fill(-1.0f);
         design();
-        tieOn_ = p(Tie) >= 0.5f;
-        tieProduct_ = p(Depth) * std::max(p(Rate), 0.01f);
-        lastDepth_ = p(Depth);
-        lastRate_ = p(Rate);
         push_ = p(Reset);
         base_.prepare(fs_, 40, delaySamples());
-        swing_.prepare(fs_, 40, swingSamples(p(Depth)));
+        const bool held = p(TieProduct) >= 0.0f;
+        const float depth = tiedDepth();
+        swing_.prepare(fs_, 40, swingSamples(held ? depth : p(Depth)));
         mix_.prepare(fs_, 20, p(Mix) * 0.01f);
         fbG_.prepare(fs_, 20, p(Feedback) * 0.01f);
         gain_.prepare(fs_, 20, hc::fx::dbToGain(p(Gain)));
@@ -129,11 +128,17 @@ private:
     float tiedDepth() noexcept {
         const bool on = p(Tie) >= 0.5f;
         const float d = p(Depth), r = std::max(p(Rate), 0.01f);
-        if (on && !tieOn_) tieProduct_ = d * r;
-        else if (on && d != lastDepth_) tieProduct_ = d * r;
+        if (p(TieProduct) != tieProduct_) {   // a value we did not set: a project or preset was loaded
+            tieProduct_ = p(TieProduct);
+            tieOn_ = on;
+            lastDepth_ = d;
+        }
+        const float was = tieProduct_;
+        if (!on) tieProduct_ = -1.0f;
+        else if (!tieOn_ || d != lastDepth_ || tieProduct_ < 0.0f) tieProduct_ = d * r;
+        if (tieProduct_ != was) set(TieProduct, tieProduct_);
         tieOn_ = on;
         lastDepth_ = d;
-        lastRate_ = p(Rate);
         return on ? std::clamp(tieProduct_ / r, 0.0f, 100.0f) : d;
     }
     void design() noexcept {
@@ -147,7 +152,7 @@ private:
     double fs_ = 48000.0, phase_ = 0.0;
     hc::fx::DelayLine line_[2], dry_[2];
     hc::fx::Biquad filter_[2];
-    float fb_[2]{}, pk_[2]{}, push_ = 0.0f, tieProduct_ = 0.0f, lastDepth_ = 0.0f, lastRate_ = 0.0f;
+    float fb_[2]{}, pk_[2]{}, push_ = 0.0f, tieProduct_ = -1.0f, lastDepth_ = 0.0f;
     bool tieOn_ = false;
     std::array<float, 2> key_{};
     hc::fx::Smoothed base_, swing_, mix_, fbG_, gain_, tapeMix_;
