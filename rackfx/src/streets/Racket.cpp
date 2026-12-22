@@ -891,13 +891,12 @@ private:
     // REVERSE: each piece of TIME is played backwards by two heads half a piece apart, each faded in and
     // out (sin^2), so together they hold a steady level. A new TIME is taken up at the start of a piece; when that is
     // more than a second away (the long SYNC NOTES) and the new TIME has settled, the piece is cut short with a quick fade.
-    // Off REVERSE the pitch shifter's own delay (about 20 ms) counts as part of a SYNC NOTE.
+    // Off REVERSE the pitch shifter's own delay (about 20 ms) counts as part of the TIME or SYNC NOTE.
     void flipEcho(float* L, float* R, std::uint32_t n) noexcept {
         const bool rev = p(FeReverse) >= 0.5f;
         const float st = p(FeStereo) * 0.01f;
         const float wM = target(0), wFb = target(1), wPitch = target(2);
         const float pi = static_cast<float>(std::numbers::pi);
-        const bool sync = p(FeSync) >= 0.5f;
         const float rest = ps_[0].rest();
         const int want = flipSamples();
         flipStill_ = want == flipWant_ ? flipStill_ + static_cast<float>(n / fs_) : 0.0f;
@@ -935,8 +934,8 @@ private:
                     y = w1 * w1 * line.read(2.0f * static_cast<float>(kc)) + w2 * w2 * line.read(2.0f * static_cast<float>(k2));
                 } else {
                     const float d = static_cast<float>(N) * (c ? 1.0f + 0.15f * st : 1.0f);
-                    y = line.read(sync ? std::max(d - rest, 0.0f) : d - 1.0f);
-                    round = sync && d < rest && wPitch == 1.0f;   // a note shorter than the shifter's own delay, and no PITCH to do
+                    y = line.read(std::max(d - rest, 0.0f));
+                    round = d < rest && wPitch == 1.0f;   // a time shorter than the shifter's own delay, and no PITCH to do
                     if (round) past = line.read(d);
                 }
                 if (flipFade_ < 1.0f) {

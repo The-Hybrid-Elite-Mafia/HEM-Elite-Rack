@@ -78,6 +78,14 @@ public:
         clean_.push(L, R, n, latency());
         processInner(L, R, n);
         clean_.apply(L, R, n, isClean());
+        // VU (300 ms) of what really comes out. VU ZERO: the level that reads 0 VU
+        const double vuK = 1.0 - std::exp(-1.0 / (fs_ * 0.3));
+        const float zero = kVuCalDbfs[std::clamp(static_cast<int>(std::lround(p(VuCal))), 0, 3)];
+        const float* out[2] = {L, R};
+        for (int c = 0; c < 2; ++c) {
+            for (std::uint32_t i = 0; i < n; ++i) ms_[c] += (static_cast<double>(out[c][i]) * out[c][i] - ms_[c]) * vuK;
+            publishMeter(c, static_cast<float>(10.0 * std::log10(std::max(2.0 * ms_[c], 1e-10))) - zero);
+        }
     }
     void processInner(float* L, float* R, std::uint32_t n) noexcept {
         if (static_cast<int>(p(Speed)) != speed_ || std::fabs(p(Bump) - bump_) > 1e-4f) {
@@ -129,8 +137,7 @@ public:
                 io[c][i] = w > 0.0f ? transport_[c].read(d) : transport_[c].read(static_cast<float>(kTransportDelay));
             }
         }
-        // 5. hiss, trim, output, VU meters (300 ms)
-        const float vuK = static_cast<float>(1.0 - std::exp(-static_cast<double>(1) / (fs_ * 0.3)));
+        // 5. hiss, trim, output
         for (std::uint32_t i = 0; i < n; ++i) {
             const float h = hiss_.next(p(Hiss) * 0.01f);
             const float o = out_.next(outTarget());
@@ -145,17 +152,13 @@ public:
                 }
                 x *= o;
                 io[c][i] = x;
-                ms_[c] += (static_cast<double>(x) * x - ms_[c]) * vuK;
             }
         }
-        // VU ZERO: the level that reads 0 VU
-        const float zero = kVuCalDbfs[std::clamp(static_cast<int>(std::lround(p(VuCal))), 0, 3)];
-        for (int c = 0; c < 2; ++c) publishMeter(c, static_cast<float>(10.0 * std::log10(std::max(2.0 * ms_[c], 1e-10))) - zero);
     }
 
 private:
     // colour controls all at zero: the sound passes untouched (see CleanPass)
-    bool isClean() const noexcept { return p(Input) == 0.0f && p(Bump) <= 0.0f && p(Wow) <= 0.0f && p(Hiss) <= 0.0f && p(Output) == 0.0f && p(Speed) == params()[Speed].def && p(VuCal) == params()[VuCal].def; }
+    bool isClean() const noexcept { return p(Input) == 0.0f && p(Bump) <= 0.0f && p(Wow) <= 0.0f && p(Hiss) <= 0.0f && p(Output) == 0.0f && p(Speed) == params()[Speed].def; }   // VU ZERO is not here: it only moves the meter
     CleanPass clean_;
     static constexpr std::uint32_t kMaxWow = 40;   // ±20 samples of drift at 100 % (about 0.4 ms)
     enum F : int { PreEmph, DeEmph, BumpUp, BumpDip, Top, kF };

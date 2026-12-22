@@ -1,3 +1,11 @@
+# HEM-Elite-Rack 0.56.4
+
+- TRIM on BOTTOM LINE, STRAIGHT SHOOTER, TEN TOES, FOUR KINGS, THE CHAIRMAN, HAYMAKER, STRAIGHT EDGE and SMOOTH TALKER: the gain it sets is saved with the project and stays when playback restarts.
+- DEAD DROP and SIX SHOOTER save the tapped time. SWERVE saves what TIE holds.
+- BODY DOUBLE: each voice, and each repeat, plays when its DELAY says (they were 7 ms late, or 24 ms with LOWEST NOTE at 20 HZ). Shorter delays than that need DRY IN TIME on.
+- THE RACKET: ECHO and FLIP ECHO play every sync note at its real length, down to 20 BPM. FLIP ECHO's TIME matches its label with REVERSE off (it was 20 ms late).
+- ARCHIVE: VU ZERO moves the meter, and never the sound.
+
 # HEM-Elite-Rack 0.56.3
 
 - **Every rack plug-in now passes your audio untouched when you load it** (except SAFE HOUSE and THE MOLD, see below). Mix, wet, drive, depth, amount, boost and the other colour controls start at 0, and while they sit at 0 the output is your input, bit for bit (only delayed by the plug-in's own look-ahead, which the DAW already lines up). Turn any colour control up, or change a mode switch, and the plug-in fades in over 10 ms.

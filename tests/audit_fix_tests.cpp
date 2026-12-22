@@ -269,6 +269,16 @@ void echoesOnTheNote() {
         CHECK(worstFlip < 0.1);
         CHECK(worstReverse < 0.1);
     }
+    // FLIP ECHO's free TIME, REVERSE off, and its repeats
+    for (float sec : {0.01f, 0.015f, 0.05f, 0.25f, 0.5f, 1.0f}) {
+        Fx e = fresh("THE RACKET", {{"pedal", PdFlipEcho}, {"femix", 100}, {"fefeedback", 60}, {"festereo", 0}, {"fesync", 0}, {"fetime", sec}, {"fereverse", 0}});
+        const double ms = sec * 1000.0, got = echoMs(*e, sec * 1.4 + 0.02);
+        e->reset();
+        const double second = echoMs(*e, sec * 2.4 + 0.02, static_cast<std::size_t>(sec * 1.5 * 48000.0) + e->latency());
+        std::printf("  FLIP ECHO, REVERSE off, TIME %.0f ms: %.2f ms, its repeat at %.2f ms\n", ms, got, second);
+        CHECK(std::fabs(got - ms) < 0.1);
+        CHECK(std::fabs(second - 2.0 * ms) < 0.1);
+    }
     // turned while it plays, from and to the long notes: the new note is there within a second, and exact
     for (bool flip : {false, true})
         for (auto [from, to] : {std::pair{0, 6}, std::pair{6, 0}, std::pair{0, 1}}) {
@@ -308,6 +318,30 @@ void vuZero() {
         std::printf("  VU ZERO %.0f dBFS: a %.1f dBFS tone reads %+.2f / %+.2f VU\n", zero, out, e->meter(0), e->meter(1));
         CHECK(std::fabs(e->meter(0) - (out - zero)) < 0.1);
         CHECK(std::fabs(e->meter(1) - (out - zero)) < 0.1);
+    }
+    // the sound: exactly the same at every VU ZERO, with everything at zero, with the colour on, and turned while it plays
+    for (bool colour : {false, true}) {
+        const Stereo in = noise(1.0, 0.3f);
+        auto play = [&](int from, int to) {
+            Fx e = colour ? fresh("ARCHIVE", {{"input", 9}, {"bump", 60}, {"wow", 30}}) : fresh("ARCHIVE");
+            put(*e, "vucal", static_cast<float>(from));
+            e->reset();
+            Stereo s = in;
+            const std::uint32_t half = 24064;
+            for (std::uint32_t i = 0; i < s.size(); i += 512) {
+                if (i == half) put(*e, "vucal", static_cast<float>(to));
+                e->process(s.l.data() + i, s.r.data() + i, std::min<std::uint32_t>(512, static_cast<std::uint32_t>(s.size()) - i));
+            }
+            return s;
+        };
+        const Stereo ref = play(2, 2);
+        float most = 0;
+        for (auto [from, to] : {std::pair{0, 0}, std::pair{1, 1}, std::pair{3, 3}, std::pair{2, 0}, std::pair{0, 3}}) {
+            const Stereo s = play(from, to);
+            for (std::size_t i = 0; i < s.size(); ++i) most = std::max({most, std::fabs(s.l[i] - ref.l[i]), std::fabs(s.r[i] - ref.r[i])});
+        }
+        std::printf("  colour %s: VU ZERO changes the sound by %.3g at most\n", colour ? "on" : "off", most);
+        CHECK(most == 0.0f);
     }
 }
 } // namespace
