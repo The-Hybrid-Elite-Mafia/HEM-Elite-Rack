@@ -124,7 +124,7 @@ public:
         for (auto& d : cho_) d.clear();
         for (auto& d : dly_) d.clear();
         for (auto& d : pre_) d.clear();
-        for (auto& r : ring_) { r.ap.clear(); r.dl.clear(); r.lp = 0; }
+        for (auto& r : ring_) { r.ap.clear(); r.dl.clear(); r.lp = r.lastOut = 0; }
         for (auto& a : diff_) a.clear();
         for (auto* f : {&dHp_, &dLp_, &rHp_, &rLp_}) f->clear();
         chPh_.fill(0); dPh_ = 0; rPh_ = 0; env_ = 0; pos_ = 0; peak_ = 0; fKey_ = rKey_ = -1; primed_ = dLpOn_ = rLpOn_ = loaded_ = false;

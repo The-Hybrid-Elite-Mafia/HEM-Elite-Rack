@@ -196,7 +196,7 @@ public:
         for (auto& f : hp_) f.clear();
         for (auto& f : lp_) f.clear();
         for (auto& f : slapLp_) f.clear();
-        lfo_.fill(0); fast_ = slow_ = 0; hold_ = 0; fKey_.fill(-1); slapKey_ = -1; filtOn_.fill(false);
+        lfo_.fill(0); fast_ = slow_ = 0; hold_ = 0; slapPh_ = 0; gate_.cur = 1.0f; fKey_.fill(-1); slapKey_ = -1; filtOn_.fill(false);
         primed_ = false; loaded_ = false;
     }
 

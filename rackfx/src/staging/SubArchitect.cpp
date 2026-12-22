@@ -103,7 +103,7 @@ public:
         for (auto& b : lowR_) b.clear();
         for (auto& b : divLp_) b.clear();
         subLp_.clear(); clickHp_.clear(); clickLp_.clear(); voice_.clear(); cut_.clear(); harmLp_.clear();
-        monoLp_.clear(); hilL_.clear(); hilR_.clear();
+        monoLp_.clear(); monoMk_.clear(); detLp_.clear(); hilL_.clear(); hilR_.clear();
         for (auto& s : osL_) s.clear();
         for (auto& s : osR_) s.clear();
         lowEnv_ = {}; fastEnv_ = {}; slowEnv_ = {}; clickEnv_ = {}; clickSlow_ = {};

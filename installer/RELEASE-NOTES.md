@@ -1,3 +1,10 @@
+# HEM-Elite-Rack 0.56.5
+
+- The 120 released plug-ins sound and save exactly as in 0.56.4.
+- The 47 staged plug-ins (not in this installer): 42 have a BYPASS of their own, and the DAW's bypass was saved under the same name, so one of the two was lost. Both are kept now, and projects saved before still open.
+- BANDCOUNCIL (staged): FREQ and Q of bands 2 to 5 did nothing. They now aim what each band listens to.
+- DEPTHMATRIX, SUB-BASS & 808 ARCHITECT, REVERB, MOTIONFIELD and BANDMOTION (staged): every bounce now starts from the same point, so two bounces match.
+
 # HEM-Elite-Rack 0.56.4
 
 - TRIM on BOTTOM LINE, STRAIGHT SHOOTER, TEN TOES, FOUR KINGS, THE CHAIRMAN, HAYMAKER, STRAIGHT EDGE and SMOOTH TALKER: the gain it sets is saved with the project and stays when playback restarts.

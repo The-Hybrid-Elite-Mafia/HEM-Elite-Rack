@@ -99,7 +99,7 @@ public:
         for (auto& c : plateN_) for (auto& a : c) a.clear();
         for (auto& d : plateD_) d.clear();
         for (auto& c : comb_) for (auto& d : c) d.clear();
-        for (auto& s : ring_) { s.ap.clear(); s.d.clear(); s.lp = 0; }
+        for (auto& s : ring_) { s.ap.clear(); s.d.clear(); s.lp = s.last = 0; }
         for (auto& d : springD_) d.clear();
         for (auto& c : springAp_) for (auto& a : c) a = {};
         lp_.fill(0); combLp_ = {}; plateLp_.fill(0); plateFb_.fill(0); springLp_.fill(0); springBw_.fill(0); springFb_.fill(0);

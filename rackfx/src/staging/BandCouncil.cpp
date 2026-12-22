@@ -4,6 +4,9 @@
 //  THRESHOLD, GAIN (static), RANGE (minus = compress down by up to RANGE, plus = expand / lift by up
 //  to RANGE, one dB per two dB over threshold), ATTACK, RELEASE, BYPASS, SOLO, LISTEN (hear what the
 //  band's detector hears), SC (INT / EXT) and DETECTOR (FULL RANGE / BAND ONLY).
+//  FREQ and Q of bands 2..5 (the crossovers place those bands) aim the band's detector: where they start it hears the
+//  whole band, and moving either one narrows it to a band-pass at FREQ with that Q, fully in after one octave. LISTEN
+//  plays it. So a band can work on one note, or one harsh spot, and leave the rest of what it holds alone.
 //  MASTER offsets every band's threshold, gain and range, scales attack / release (10..1000 %),
 //  RELEASE MODE AUTO lengthens release on sustained material, BEHAVIOR SMOOTH (opto-like, slower and
 //  program-dependent) or FAST (electro-like), KNEE SOFT / HARD.
@@ -80,21 +83,22 @@ public:
     std::span<const hc::fx::MeterInfo> meters() const noexcept override { return kMeters; }
     void setSidechain(const float* l, const float* r) noexcept override { scL_ = l; scR_ = r; }
     bool paramActive(int i) const noexcept override {
-        if (i < kLowX) { const int b = i / kPer, k = i % kPer; if (k == bFreq || k == bQ) return b == 0 || b == 5; return k == bBypass || p(b * kPer + bBypass) < 0.5f; }
+        if (i < kLowX) { const int b = i / kPer, k = i % kPer; return k == bBypass || p(b * kPer + bBypass) < 0.5f; }
         return true;
     }
     void prepare(double fs, std::uint32_t) override {
         fs_ = fs;
-        for (auto& b : st_) b.gain.prepare(fs, 20.0, 1.0f);
+        for (auto& b : st_) { b.gain.prepare(fs, 20.0, 1.0f); b.aim.prepare(fs, 20.0, 0.0f); }
         outG_.prepare(fs, 20.0, 1.0f); splitMix_.prepare(fs, 20.0, 0.0f); mL_.prepare(fs); mR_.prepare(fs);
         reset();
     }
     void reset() noexcept override {
-        for (auto& b : st_) { b.env = 0; b.slow = 0; b.dyn = 0; b.eq.clear(); b.det.clear(); b.on = false; b.key = 1e9f; }
+        for (auto& b : st_) { b.env = 0; b.slow = 0; b.dyn = 0; b.eq.clear(); b.det.clear(); b.aimKey = -1.0f; b.on = false; b.key = 1e9f; }
         for (auto& t : tree_) t = Tree{};
         splitMix_.cur = 0.0f;
         xKey_ = -1; clip_ = false;
         setCrossover();
+        for (int b = 1; b <= 4; ++b) { setAim(b); st_[static_cast<std::size_t>(b)].aim.cur = st_[static_cast<std::size_t>(b)].aimTo; }
     }
 
     void process(float* L, float* R, std::uint32_t n) noexcept override {
@@ -102,6 +106,7 @@ public:
         bool anySolo = false, anyListen = false;
         for (int b = 0; b < kBands; ++b) { anySolo |= p(b * kPer + bSolo) > 0.5f; anyListen |= p(b * kPer + bListen) > 0.5f; }
         setCrossover();
+        for (int b = 1; b <= 4; ++b) setAim(b);
         const float attS = p(kMAtt) * 0.01f * (p(kBehavior) < 0.5f ? 2.0f : 1.0f);    // SMOOTH: twice as slow
         const float relS = p(kMRel) * 0.01f * (p(kBehavior) < 0.5f ? 2.0f : 1.0f);
         const bool soft = p(kKnee) < 0.5f;
@@ -142,7 +147,7 @@ public:
             for (int k = 0; k < 4; ++k) {
                 const int b = k + 1;
                 auto& bd = band[static_cast<std::size_t>(k)];
-                const float det = p(b * kPer + bSc) > 0.5f && scL_ ? sc : p(b * kPer + bDetect) > 0.5f ? 0.5f * (bd[0] + bd[1]) : 0.5f * (x[0] + x[1]);
+                const float det = aimed(b, p(b * kPer + bSc) > 0.5f && scL_ ? sc : p(b * kPer + bDetect) > 0.5f ? 0.5f * (bd[0] + bd[1]) : 0.5f * (x[0] + x[1]));
                 const float g = gainOf(b, det, attS, relS, soft);
                 const bool pass = !anySolo || p(b * kPer + bSolo) > 0.5f;
                 if (pass) { yl += bd[0] * g; yr += bd[1] * g; }
@@ -175,7 +180,7 @@ public:
     }
 
 private:
-    struct Band { float env = 0, slow = 0, dyn = 0, key = 1e9f; bool on = false; kit::Svf det; hc::fx::Biquad2 eq; hc::fx::Smoothed gain; };
+    struct Band { float env = 0, slow = 0, dyn = 0, key = 1e9f, aimKey = -1.0f, aimTo = 0.0f; bool on = false; kit::Svf det; hc::fx::Biquad2 eq; hc::fx::Smoothed gain, aim; };
 
     void setCrossover() noexcept {
         const float key = p(kLowX) + p(kMidX) * 7.0f + p(kHighX) * 13.0f + p(kXQ) * 100000.0f;
@@ -195,6 +200,23 @@ private:
             t.apLow.c = hc::fx::BiquadCoefs::make(BT::AllPass, fs_, lo, q);    // the high side, matched to the low split
         }
         for (int b : {0, 5}) st_[static_cast<std::size_t>(b)].det.set(fs_, p(b * kPer + bFreq), p(b * kPer + bQ));
+    }
+
+    // bands 2..5: how far FREQ / Q are from where they start (0 = there, the detector hears the whole band; 1 = an octave or more)
+    void setAim(int b) noexcept {
+        Band& bd = st_[static_cast<std::size_t>(b)];
+        const int f = b * kPer + bFreq, q = b * kPer + bQ;
+        const float key = p(f) + p(q) * 1.0e5f;
+        if (key == bd.aimKey) return;
+        bd.aimKey = key;
+        bd.aimTo = std::min(1.0f, std::max(std::fabs(std::log2(p(f) / kParams[f].def)), std::fabs(std::log2(p(q) / kParams[q].def))));
+        bd.det.set(fs_, p(f), p(q));
+    }
+    float aimed(int b, float det) noexcept {
+        Band& bd = st_[static_cast<std::size_t>(b)];
+        const float w = bd.aim.next(bd.aimTo);
+        if (w < 1.0e-6f) { bd.det.clear(); return det; }   // where they start: the detector signal itself, untouched
+        return det + w * (bd.det.k * bd.det.band(det) - det);
     }
 
     // a band's gain (linear) from its detector: static GAIN + RANGE move once over THRESHOLD, with MASTER offsets

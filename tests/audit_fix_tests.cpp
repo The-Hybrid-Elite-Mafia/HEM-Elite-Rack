@@ -4,6 +4,8 @@
 #include "Signals.hpp"
 
 #include "Chain.hpp"
+#include "StateText.hpp"
+#include "hem/rack/Staging.hpp"
 #include "hem/rack/Hideout.hpp"
 #include "hem/rack/Plugins.hpp"
 #include "hem/rack/Streets.hpp"
@@ -14,6 +16,7 @@
 #include <initializer_list>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -344,6 +347,111 @@ void vuZero() {
         CHECK(most == 0.0f);
     }
 }
+
+// 7. BYPASS (the staging list) --------------------------------------------------------------------------
+// 42 of the 47 have a control of their own called "bypass", and the DAW's bypass was saved under the same name.
+void bypassIsKept() {
+    int own = 0, bad = 0;
+    for (const auto& s : staging::plugins()) {
+        Fx a = s.create();
+        const int i = paramIndex(*a, "bypass");
+        own += i >= 0 ? 1 : 0;
+        CHECK(rackvst3::ownsBypassId(*a) == (i >= 0));
+        for (int control = 0; control < 2; ++control)
+            for (int host = 0; host < 2; ++host) {
+                if (i >= 0) a->set(i, static_cast<float>(control));
+                Fx b = s.create();
+                bool back = host == 0;
+                CHECK(rackvst3::applyStateText(rackvst3::stateText(*a, host == 1), *b, back, -1));
+                bool ok = back == (host == 1);
+                for (std::size_t k = 0; k < a->params().size(); ++k) ok = ok && a->get(static_cast<int>(k)) == b->get(static_cast<int>(k));
+                bad += ok ? 0 : 1;
+                // the older text: the control, then the DAW's bypass, both as "bypass"
+                std::string old = rackvst3::stateText(*a, host == 1);
+                if (const auto at = old.find("host_bypass="); at != std::string::npos) old.erase(at, 5);
+                Fx c = s.create();
+                back = host == 0;
+                CHECK(rackvst3::applyStateText(old, *c, back, -1));
+                bad += back == (host == 1) && (i < 0 || c->get(i) == static_cast<float>(control)) ? 0 : 1;
+            }
+    }
+    std::printf("  staging: %d plug-ins with a BYPASS of their own, %d wrong reloads\n", own, bad);
+    CHECK(own == 42);
+    CHECK(bad == 0);
+    // the released plug-ins: same text as always, so older versions still open it
+    for (const auto& info : rack::plugins()) {
+        Fx a = info.create();
+        const std::string t = rackvst3::stateText(*a, true);
+        CHECK(t.ends_with("\nbypass=1\n") && t.find("host_bypass") == std::string::npos);
+    }
+}
+
+// 8. BANDCOUNCIL: FREQ and Q of bands 2..5 ---------------------------------------------------------------
+Fx council(Sets sets) {
+    for (const auto& s : staging::plugins())
+        if (std::string_view(s.name) == "BANDCOUNCIL") {
+            Fx e = s.create();
+            for (const auto& [id, v] : sets) put(*e, id, v);
+            e->prepare(48000.0, 512);
+            return e;
+        }
+    CHECK(false);
+    return nullptr;
+}
+void councilAims() {
+    struct Row { const char* band; float in, out; } rows[] = {{"band2", 60, 120}, {"band3", 300, 1200}, {"band4", 2000, 5000}, {"band5", 7000, 15000}};
+    for (const Row& r : rows) {
+        const std::string b = r.band;
+        const std::string thr = b + "_thr", range = b + "_range", freq = b + "_freq", q = b + "_q";
+        auto cut = [&](float tone, float hz, float qv) {   // how far the band turns a tone down
+            Fx e = hz > 0 ? council({{thr.c_str(), -40.0f}, {range.c_str(), -12.0f}, {freq.c_str(), hz}, {q.c_str(), qv}})
+                          : council({{thr.c_str(), -40.0f}, {range.c_str(), -12.0f}});
+            Stereo s = sine(tone, 1.0, 0.1f);
+            const double before = db(rms(s.l, 24000, 24000));
+            run(*e, s);
+            return db(rms(s.l, 24000, 24000)) - before;
+        };
+        const double whole = cut(r.out, 0, 0), aimedAt = cut(r.out, r.out, 8), aimedAway = cut(r.out, r.in, 8), wide = cut(r.out, r.in, 0.5f);
+        std::printf("  %s, tone %.0f Hz: whole band %+.1f dB, FREQ on it %+.1f, FREQ at %.0f Hz %+.1f (Q 8) %+.1f (Q 0.5)\n", r.band, r.out, whole, aimedAt, r.in, aimedAway, wide);
+        CHECK(aimedAt < aimedAway - 2.0);   // FREQ
+        CHECK(wide < aimedAway - 1.0);      // Q
+    }
+}
+
+// 9. BOUNCES REPEAT (the staging list) ------------------------------------------------------------------
+// Playback that starts again must sound the same as the first time, whatever was played before.
+void restartsRepeat() {
+    std::uint32_t seed = 1;
+    const auto random = [&seed] { seed = seed * 1664525u + 1013904223u; return static_cast<float>(seed >> 8) / 16777216.0f; };
+    for (const auto& s : staging::plugins()) {
+        float worst = 0;
+        for (int setup = 0; setup < 6; ++setup) {
+            Fx e = s.create();
+            const auto ps = e->params();
+            for (std::size_t i = 0; i < ps.size(); ++i) {
+                const std::string_view id = ps[i].id;
+                const float at = ps[i].min + random() * (ps[i].max - ps[i].min);
+                if (id != "bypass" && setup) e->set(static_cast<int>(i), at);
+            }
+            if (const int m = paramIndex(*e, "mix"); m >= 0) e->set(m, ps[static_cast<std::size_t>(m)].max);
+            std::vector<float> first;
+            for (int pass = 0; pass < 3; ++pass) {
+                e->prepare(48000.0, 512);   // as the VST3 does when the DAW starts a bounce
+                Stereo x = sine(110, 0.75, 0.3f);
+                for (std::size_t i = 0; i < x.l.size(); ++i) {   // hits, not a steady tone
+                    const float g = std::exp(-static_cast<float>(i % 9000) / 1500.0f);
+                    x.l[i] *= g; x.r[i] *= -0.7f * g;
+                }
+                run(*e, x);
+                x.l.insert(x.l.end(), x.r.begin(), x.r.end());
+                if (!pass) { first = x.l; continue; }
+                for (std::size_t i = 0; i < first.size(); ++i) worst = std::max(worst, std::fabs(first[i] - x.l[i]));
+            }
+        }
+        if (worst > 1e-6f) std::printf("  %s: a second play differs by up to %.6f\n", s.name, static_cast<double>(worst));
+        CHECK(worst <= 1e-6f);
+    }
+}
 } // namespace
 
 void testAuditFixes() {
@@ -353,6 +461,9 @@ void testAuditFixes() {
     voicesOnTime();
     echoesOnTheNote();
     vuZero();
+    bypassIsKept();
+    councilAims();
+    restartsRepeat();
 }
 
 } // namespace hem::test

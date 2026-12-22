@@ -97,6 +97,7 @@ public:
         for (auto& b : bands_) { b.eq.clear(); b.det.clear(); b.solo.clear(); b.env = 0; b.dyn = 0; b.active = false; b.key = {}; b.slowEnv = 0; }
         for (auto& f : hp_) f.clear();
         for (auto& f : lp_) f.clear();
+        soloHp_.clear(); soloLp_.clear();
         hpKey_ = lpKey_ = -1.0f;
     }
 
